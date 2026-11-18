@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PulseChat — Realtime Chat</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background-color: #f8fafc;
+      color: #0f172a;
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .app-container {
+      width: 100%;
+      max-width: 650px;
+      height: 100vh;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+      position: relative;
+      overflow: hidden;
+    }
+
+    @media (min-width: 650px) {
+      .app-container {
+        height: 92vh;
+        border-radius: 12px;
+        border: 1px solid #e2e8f0;
+      }
+    }
+
+    .screen {
+      display: none;
+      flex-direction: column;
+      height: 100%;
+      width: 100%;
+    }
+
+    .screen.active {
+      display: flex;
+    }
+
+    /* Screen 1: Auth (Login & Register) */
+    .auth-card {
+      margin: auto;
+      width: 90%;
+      max-width: 380px;
+      padding: 30px 20px;
+      text-align: center;
+    }
+
+    .auth-card h2 {
+      font-size: 1.5rem;
+      margin-bottom: 6px;
+      color: #0f172a;
+    }
+
+    .auth-card p {
+      font-size: 0.88rem;
+      color: #64748b;
+      margin-bottom: 20px;
+    }
+
+    .auth-tabs {
+      display: flex;
+      background: #f1f5f9;
+      padding: 4px;
+      border-radius: 8px;
+      margin-bottom: 20px;
+    }
+
+    .auth-tab-btn {
+      flex: 1;
+      padding: 8px 12px;
+      border: none;
+      background: transparent;
+      font-weight: 500;
+      font-size: 0.9rem;
+      color: #64748b;
+      cursor: pointer;
+      border-radius: 6px;
+      transition: all 0.2s;
+    }
+
+    .auth-tab-btn.active {
+      background: #ffffff;
+      color: #0f766e;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      font-weight: 600;
+    }
+
+    .auth-form {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      text-align: left;
+    }
+
+    .auth-form label {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #475569;
+      display: block;
+      margin-bottom: -4px;
+    }
+
+    .custom-input {
+      width: 100%;
+      padding: 11px 14px;
+      font-size: 0.92rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .custom-input:focus {
+      border-color: #0f766e;
+    }
+
+    .btn-teal {
+      background-color: #0f766e;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 12px 20px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.2s;
+      margin-top: 4px;
+    }
+
+    .btn-teal:hover {
+      background-color: #115e59;
+    }
+
+    .btn-subtle {
+      background: transparent;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 0.8rem;
+      color: #64748b;
+      cursor: pointer;
+    }
+
+    .btn-subtle:hover {
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+
+    .error-msg {
+      color: #dc2626;
+      background-color: #fef2f2;
+      border: 1px solid #fecaca;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 0.85rem;
+      margin-top: 10px;
+      display: none;
+    }
+
+    /* Top Navigation Header */
+    .chat-header {
+      height: 60px;
+      padding: 0 16px;
+      border-bottom: 1px solid #e2e8f0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: #ffffff;
+      flex-shrink: 0;
+    }
+
+    .btn-back {
+      background: none;
+      border: none;
+      font-size: 1.25rem;
+      cursor: pointer;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px 8px;
+      border-radius: 6px;
+    }
+
+    .btn-back:hover {
+      background-color: #f1f5f9;
+    }
+
+    .header-title {
+      font-size: 1.05rem;
+      font-weight: 600;
+      color: #0f172a;
+      flex: 1;
+    }
+
+    .header-user-info {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .user-pill {
+      font-size: 0.82rem;
+      background: #f1f5f9;
+      color: #0f766e;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 20px;
+    }
+
+    /* Screen 2: User Search & List */
+    .search-box-wrap {
+      padding: 16px;
+      border-bottom: 1px solid #f1f5f9;
+    }
+
+    .user-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 16px;
+    }
+
+    .user-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background-color 0.15s;
+    }
+
+    .user-item:hover {
+      background-color: #f8fafc;
+    }
+
+    .user-item-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .user-item-name {
+      font-weight: 500;
+      color: #0f172a;
+    }
+
+    .status-badge {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    .status-badge.online {
+      background: #10b981;
+    }
+
+    .status-badge.offline {
+      background: #cbd5e1;
+    }
+
+    .status-text {
+      font-size: 0.75rem;
+      color: #64748b;
+    }
+
+    .empty-state {
+      text-align: center;
+      color: #94a3b8;
+      margin-top: 40px;
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
+
+    /* Screen 3: Messages Area */
+    .messages-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background-color: #f8fafc;
+    }
+
+    .history-divider {
+      text-align: center;
+      margin: 10px 0;
+      font-size: 0.75rem;
+      color: #94a3b8;
+      position: relative;
+    }
+
+    .history-divider::before {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 10%;
+      right: 10%;
+      height: 1px;
+      background: #e2e8f0;
+      z-index: 1;
+    }
+
+    .history-divider span {
+      background: #f8fafc;
+      padding: 0 10px;
+      position: relative;
+      z-index: 2;
+    }
+
+    .message-row {
+      display: flex;
+      flex-direction: column;
+      max-width: 78%;
+    }
+
+    .message-row.sent {
+      align-self: flex-end;
+      align-items: flex-end;
+    }
+
+    .message-row.received {
+      align-self: flex-start;
+      align-items: flex-start;
+    }
+
+    .bubble {
+      padding: 10px 16px;
+      border-radius: 18px;
+      font-size: 0.92rem;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+
+    .message-row.sent .bubble {
+      background-color: #0f766e;
+      color: #ffffff;
+      border-bottom-right-radius: 4px;
+    }
+
+    .message-row.received .bubble {
+      background-color: #f1f5f9;
+      color: #1e293b;
+      border-bottom-left-radius: 4px;
+    }
+
+    .msg-time {
+      font-size: 0.72rem;
+      margin-top: 4px;
+      padding: 0 4px;
+      color: #94a3b8;
+    }
+
+    .chat-link {
+      color: inherit;
+      text-decoration: underline;
+    }
+
+    .message-row.sent .chat-link {
+      color: #ccfbf1;
+    }
+
+    .message-row.received .chat-link {
+      color: #0f766e;
+    }
+
+    .chat-warning-banner {
+      background-color: #fef2f2;
+      color: #dc2626;
+      border-top: 1px solid #fee2e2;
+      padding: 8px 16px;
+      font-size: 0.85rem;
+      display: none;
+      text-align: center;
+    }
+
+    /* Input Bar */
+    .chat-input-bar {
+      padding: 12px 16px;
+      border-top: 1px solid #e2e8f0;
+      background: #ffffff;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .chat-input-bar input {
+      flex: 1;
+      padding: 12px 16px;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      font-size: 0.92rem;
+      outline: none;
+    }
+
+    .chat-input-bar input:focus {
+      border-color: #0f766e;
+    }
+
+    .chat-input-bar button {
+      background-color: #0f766e;
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 12px 22px;
+      font-size: 0.92rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .chat-input-bar button:hover {
+      background-color: #115e59;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="app-container">
+
+    <!-- Screen 1: Auth Screen (Login / Register) -->
+    <div id="screenAuth" class="screen active">
+      <div class="auth-card">
+        <h2>PulseChat</h2>
+        <p>Login or create an account to save and restore your chats.</p>
+
+        <div class="auth-tabs">
+          <button class="auth-tab-btn active" id="tabBtnLogin">Login</button>
+          <button class="auth-tab-btn" id="tabBtnRegister">Create Account</button>
+        </div>
+
+        <!-- Login Form -->
+        <form id="formLogin" class="auth-form">
+          <div>
+            <label for="loginIdentifier">Email or Username</label>
+            <input type="text" id="loginIdentifier" class="custom-input" placeholder="e.g. aman@gmail.com or aman_k" required autocomplete="username">
+          </div>
+          <div>
+            <label for="loginPassword">Password</label>
+            <input type="password" id="loginPassword" class="custom-input" placeholder="Enter your password" required autocomplete="current-password">
+          </div>
+          <button type="submit" class="btn-teal">Login to Account</button>
+          <div id="loginError" class="error-msg"></div>
+        </form>
+
+        <!-- Register Form -->
+        <form id="formRegister" class="auth-form" style="display: none;">
+          <div>
+            <label for="regEmail">Gmail / Email</label>
+            <input type="email" id="regEmail" class="custom-input" placeholder="e.g. aman@gmail.com" required autocomplete="email">
+          </div>
+          <div>
+            <label for="regUsername">Unique Username</label>
+            <input type="text" id="regUsername" class="custom-input" placeholder="e.g. aman_k" maxlength="25" required autocomplete="username">
+          </div>
+          <div>
+            <label for="regPassword">Create Password</label>
+            <input type="password" id="regPassword" class="custom-input" placeholder="Minimum 6 characters" minlength="6" required autocomplete="new-password">
+          </div>
+          <button type="submit" class="btn-teal">Create Account</button>
+          <div id="regError" class="error-msg"></div>
+        </form>
+
+      </div>
+    </div>
+
+    <!-- Screen 2: User Search & Active Users -->
+    <div id="screenUsers" class="screen">
+      <div class="chat-header">
+        <span class="header-title">Chats & Friends</span>
+        <div class="header-user-info">
+          <span class="user-pill" id="myUsernamePill">@user</span>
+          <button id="btnLogout" class="btn-subtle" title="Logout">Logout</button>
+        </div>
+      </div>
+
+      <div class="search-box-wrap">
+        <input type="text" id="searchInput" class="custom-input" placeholder="Search username to chat..." autocomplete="off">
+      </div>
+
+      <div class="user-list" id="userList">
+        <!-- Injected list of users -->
+      </div>
+    </div>
+
+    <!-- Screen 3: Chat Screen (Exact UI from screenshot) -->
+    <div id="screenChat" class="screen">
+      <div class="chat-header">
+        <button id="btnBackToUsers" class="btn-back" title="Back">←</button>
+        <span class="header-title" id="chatPartnerTitle">@partner</span>
+      </div>
+
+      <div class="messages-area" id="messagesArea">
+        <!-- Messages stream with past history -->
+      </div>
+
+      <div id="chatWarning" class="chat-warning-banner"></div>
+
+      <form id="messageForm" class="chat-input-bar">
+        <input type="text" id="messageInput" placeholder="Type a message or paste a link" maxlength="1000" autocomplete="off">
+        <button type="submit" id="btnSend">Send</button>
+      </form>
+    </div>
+
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+
+    let authToken = localStorage.getItem('pulse_token') || null;
+    let currentUser = null;
+    let currentPartner = null;
+    const conversationMap = {}; // { [partner]: Array<{ from, to, text, time }> }
+
+    // Screen Elements
+    const screenAuth = document.getElementById('screenAuth');
+    const screenUsers = document.getElementById('screenUsers');
+    const screenChat = document.getElementById('screenChat');
+
+    const tabBtnLogin = document.getElementById('tabBtnLogin');
+    const tabBtnRegister = document.getElementById('tabBtnRegister');
+    const formLogin = document.getElementById('formLogin');
+    const formRegister = document.getElementById('formRegister');
+    const loginError = document.getElementById('loginError');
+    const regError = document.getElementById('regError');
+
+    const myUsernamePill = document.getElementById('myUsernamePill');
+    const btnLogout = document.getElementById('btnLogout');
+    const searchInput = document.getElementById('searchInput');
+    const userList = document.getElementById('userList');
+
+    const btnBackToUsers = document.getElementById('btnBackToUsers');
+    const chatPartnerTitle = document.getElementById('chatPartnerTitle');
+    const messagesArea = document.getElementById('messagesArea');
+    const chatWarning = document.getElementById('chatWarning');
+    const messageForm = document.getElementById('messageForm');
+    const messageInput = document.getElementById('messageInput');
+
+    function showScreen(screen) {
+      [screenAuth, screenUsers, screenChat].forEach(s => s.classList.remove('active'));
+      screen.classList.add('active');
+    }
+
+    // Toggle Auth Tabs
+    tabBtnLogin.addEventListener('click', () => {
+      tabBtnLogin.classList.add('active');
+      tabBtnRegister.classList.remove('active');
+      formLogin.style.display = 'flex';
+      formRegister.style.display = 'none';
+      loginError.style.display = 'none';
+    });
+
+    tabBtnRegister.addEventListener('click', () => {
+      tabBtnRegister.classList.add('active');
+      tabBtnLogin.classList.remove('active');
+      formRegister.style.display = 'flex';
+      formLogin.style.display = 'none';
+      regError.style.display = 'none';
+    });
+
+    // 1. XSS Escaping & Safe Links
+    function escapeHTML(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    function formatTextWithLinks(rawText) {
+      const safeText = escapeHTML(rawText);
+      const urlRegex = /(https?:\/\/[^\s]+)|(www\.[^\s]+)/gi;
+
+      return safeText.replace(urlRegex, (matchedUrl) => {
+        let href = matchedUrl;
+        if (matchedUrl.startsWith('www.')) href = 'https://' + matchedUrl;
+
+        try {
+          const parsed = new URL(href);
+          if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            return matchedUrl;
+          }
+        } catch {
+          return matchedUrl;
+        }
+
+        return `<a href="${href}" target="_blank" rel="noopener noreferrer" class="chat-link">${matchedUrl}</a>`;
+      });
+    }
+
+    function showWarning(msg) {
+      chatWarning.textContent = msg;
+      chatWarning.style.display = 'block';
+      setTimeout(() => { chatWarning.style.display = 'none'; }, 4000);
+    }
+
+    // 2. Auth: Register
+    formRegister.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      regError.style.display = 'none';
+
+      const email = document.getElementById('regEmail').value.trim();
+      const username = document.getElementById('regUsername').value.trim();
+      const password = document.getElementById('regPassword').value;
+
+      try {
+        const res = await fetch('/api/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, username, password })
+        });
+        const data = await res.json();
+
+        if (data.success) {
+          handleAuthSuccess(data.token, data.user);
+        } else {
+          regError.textContent = data.message;
+          regError.style.display = 'block';
+        }
+      } catch (err) {
+        regError.textContent = 'Server connection failed';
+        regError.style.display = 'block';
+      }
+    });
+
+    // 3. Auth: Login
+    formLogin.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      loginError.style.display = 'none';
+
+      const identifier = document.getElementById('loginIdentifier').value.trim();
+      const password = document.getElementById('loginPassword').value;
+
+      try {
+        const res = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier, password })
+        });
+        const data = await res.json();
+
+        if (data.success) {
+          handleAuthSuccess(data.token, data.user);
+        } else {
+          loginError.textContent = data.message;
+          loginError.style.display = 'block';
+        }
+      } catch (err) {
+        loginError.textContent = 'Server connection failed';
+        loginError.style.display = 'block';
+      }
+    });
+
+    function handleAuthSuccess(token, user) {
+      authToken = token;
+      currentUser = user;
+      localStorage.setItem('pulse_token', token);
+
+      myUsernamePill.textContent = `@${user.username}`;
+      showScreen(screenUsers);
+
+      // Authenticate websocket session
+      socket.emit('authenticate', token);
+      loadUsers();
+    }
+
+    // Logout
+    btnLogout.addEventListener('click', () => {
+      localStorage.removeItem('pulse_token');
+      authToken = null;
+      currentUser = null;
+      window.location.reload();
+    });
+
+    // 4. Auto-login if token saved in localStorage
+    async function checkAutoLogin() {
+      if (!authToken) {
+        showScreen(screenAuth);
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/me', {
+          headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+        const data = await res.json();
+        if (data.success) {
+          handleAuthSuccess(authToken, data.user);
+        } else {
+          localStorage.removeItem('pulse_token');
+          showScreen(screenAuth);
+        }
+      } catch {
+        showScreen(screenAuth);
+      }
+    }
+
+    // 5. Search Users from Database
+    async function loadUsers(query = '') {
+      if (!authToken) return;
+      try {
+        const res = await fetch(`/api/users/search?q=${encodeURIComponent(query)}`, {
+          headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+        const data = await res.json();
+        if (data.success) {
+          renderUserList(data.users);
+        }
+      } catch (err) {
+        console.error('Error loading users:', err);
+      }
+    }
+
+    searchInput.addEventListener('input', (e) => {
+      loadUsers(e.target.value.trim());
+    });
+
+    socket.on('user-status-changed', () => {
+      if (screenUsers.classList.contains('active')) {
+        loadUsers(searchInput.value.trim());
+      }
+    });
+
+    function renderUserList(users) {
+      userList.innerHTML = '';
+      if (!users || users.length === 0) {
+        userList.innerHTML = `<div class="empty-state">No other users found.<br>Create another account or invite someone to chat!</div>`;
+        return;
+      }
+
+      users.forEach((user) => {
+        const item = document.createElement('div');
+        item.className = 'user-item';
+        item.innerHTML = `
+          <div class="user-item-left">
+            <span class="status-badge ${user.online ? 'online' : 'offline'}"></span>
+            <div>
+              <div class="user-item-name">@${escapeHTML(user.username)}</div>
+              <div class="status-text">${user.online ? 'Online now' : 'Offline'}</div>
+            </div>
+          </div>
+          <button class="btn-teal" style="padding: 6px 14px; font-size: 0.85rem;">Chat</button>
+        `;
+        item.addEventListener('click', () => {
+          openChat(user.username);
+        });
+        userList.appendChild(item);
+      });
+    }
+
+    // 6. Open Chat & Fetch Saved Chat History from MongoDB
+    async function openChat(partner) {
+      currentPartner = partner;
+      chatPartnerTitle.textContent = `@${partner}`;
+      showScreen(screenChat);
+      messageInput.focus();
+
+      // Show loading indicator
+      messagesArea.innerHTML = `<div class="empty-state">Loading previous chats...</div>`;
+
+      // Fetch saved chat history from MongoDB
+      try {
+        const res = await fetch(`/api/messages/${encodeURIComponent(partner)}`, {
+          headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+        const data = await res.json();
+        if (data.success) {
+          conversationMap[partner] = data.messages || [];
+        }
+      } catch (err) {
+        conversationMap[partner] = conversationMap[partner] || [];
+      }
+
+      renderMessages();
+    }
+
+    btnBackToUsers.addEventListener('click', () => {
+      currentPartner = null;
+      showScreen(screenUsers);
+      loadUsers(searchInput.value.trim());
+    });
+
+    // 7. Send Message (Persisted in MongoDB & Realtime Delivery)
+    messageForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = messageInput.value.trim();
+      if (!text || !currentPartner) return;
+
+      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+
+      socket.emit('send-message', { to: currentPartner, text }, (res) => {
+        if (res && !res.success) {
+          showWarning(res.message);
+        } else {
+          const newMsg = { from: currentUser.username, to: currentPartner, text, time };
+          if (!conversationMap[currentPartner]) {
+            conversationMap[currentPartner] = [];
+          }
+          conversationMap[currentPartner].push(newMsg);
+          renderMessages();
+          messageInput.value = '';
+        }
+      });
+    });
+
+    // 8. Receive Incoming Message
+    socket.on('receive-message', (msg) => {
+      const sender = msg.from;
+      if (!conversationMap[sender]) {
+        conversationMap[sender] = [];
+      }
+      conversationMap[sender].push(msg);
+
+      if (currentPartner === sender) {
+        renderMessages();
+      } else {
+        loadUsers(searchInput.value.trim());
+      }
+    });
+
+    // 9. Render Messages
+    function renderMessages() {
+      messagesArea.innerHTML = '';
+      const list = conversationMap[currentPartner] || [];
+
+      if (list.length === 0) {
+        messagesArea.innerHTML = `<div class="empty-state">No past messages yet. Say hello to @${escapeHTML(currentPartner)}!</div>`;
+        return;
+      }
+
+      messagesArea.innerHTML = `<div class="history-divider"><span>Saved Chat History</span></div>`;
+
+      list.forEach((m) => {
+        const isSent = m.from.toLowerCase() === currentUser.username.toLowerCase();
+        const row = document.createElement('div');
+        row.className = `message-row ${isSent ? 'sent' : 'received'}`;
+
+        row.innerHTML = `
+          <div class="bubble">${formatTextWithLinks(m.text)}</div>
+          <span class="msg-time">${escapeHTML(m.time || '')}</span>
+        `;
+        messagesArea.appendChild(row);
+      });
+
+      messagesArea.scrollTop = messagesArea.scrollHeight;
+    }
+
+    // Run check on startup
+    checkAutoLogin();
+  </script>
+</body>
+</html>
