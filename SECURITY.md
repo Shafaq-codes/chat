@@ -1,0 +1,11 @@
+# Deployment security checklist
+
+1. **Use HTTPS.** Host behind TLS (Render, Railway, Fly.io, or Nginx + Let's Encrypt). Messages and sessions are readable on the network without it. Set `FORCE_HTTPS=1` and `TRUST_PROXY=1` (the number of proxies in front of the server; 2 if Cloudflare's proxy is also in front). If `TRUST_PROXY` is missing, all visitors look like one network and get blocked together by the per-network limits. If it is set too high, visitors could fake their address.
+2. **Keep `MONGODB_URI` secret.** Environment variables only, never in code or GitHub. Use a database user limited to this one database, and restrict the Atlas IP allowlist to your host. If the string was ever public, rotate the password.
+3. **Run `npm audit` and commit `package-lock.json`** so dependency versions stay fixed. Re-run before every deploy.
+4. **Run a single server instance.** Live state is in one process's memory (add Redis and the Socket.io adapter to scale).
+5. **Messages are not end-to-end encrypted.** The server (and anyone with database access) can read chats during their 24 hours. Say so in your privacy notice.
+6. **Permanent usernames can be squatted.** New accounts need a Cloudflare Turnstile CAPTCHA (set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET`; do not launch with it off), plus a limit of `MAX_ACCOUNTS_PER_IP` new accounts per network per day (default 300, chosen for a shared college network; lower it if your users are on separate home connections). In the Turnstile dashboard, restrict the widget to your own domain. People paid to solve CAPTCHAs can still get through slowly, which the daily limit keeps small.
+7. **A saved session is the only key to an account.** Anyone who copies it can act as that user until they click Leave. Keep the strict content policy and HTTPS.
+8. **There are no moderation tools.** Users can only block. There is no report button, ban list or admin page, because chats are not kept after 24 hours. If abuse becomes a problem, reporting would need to keep evidence for longer than 24 hours, which changes your privacy promise.
+9. **Serious cases** (threats, child safety, illegal content) should be reported to the authorities (in India: cybercrime.gov.in).

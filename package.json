@@ -1,17 +1,21 @@
 {
   "name": "guest-chat",
   "version": "1.0.0",
-  "description": "Real-time guest chat with temporary accounts",
+  "description": "Temporary guest chat: pick a unique username, search another, and chat",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "start:env": "node --env-file=.env server.js"
   },
   "dependencies": {
-    "bcryptjs": "^3.0.3",
-    "dotenv": "^18.0.10",
-    "express": "^4.21.2",
-    "jsonwebtoken": "^9.0.3",
-    "mongoose": "^9.12.2",
-    "socket.io": "^4.8.1"
+    "express": "^4.19.2",
+    "socket.io": "^4.7.5",
+    "mongodb": "^6.8.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
   }
 }
