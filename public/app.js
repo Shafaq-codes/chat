@@ -129,8 +129,12 @@ function linkify(el, text) {
 function bubble(m) {
   const d = document.createElement('div');
   d.className = 'msg' + (m.mine ? ' mine' : '');
-  const body = document.createElement('span'); linkify(body, m.text); d.appendChild(body);
-  const meta = document.createElement('div'); meta.className = 'meta';
+  const body = document.createElement('span');
+  body.className = 'msg-body';
+  linkify(body, m.text);
+  d.appendChild(body);
+  const meta = document.createElement('div');
+  meta.className = 'meta';
   if (m.mine) {
     const ed = document.createElement('button'); ed.className = 'edit'; ed.type = 'button'; ed.textContent = 'Edit';
     ed.setAttribute('aria-label', 'Edit this message');

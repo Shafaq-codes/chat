@@ -41,11 +41,37 @@
   .ttl small{display:block;font-weight:400;color:var(--mute);font-size:13px;min-height:1.2em}
   .back{display:none;background:none;border:0;font-size:20px;cursor:pointer}
   .note{padding:6px 16px;font-size:12px;color:var(--mute);background:var(--panel);border-bottom:1px solid var(--line)}
-  #msgs{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:8px}
-  .msg{max-width:min(75%,560px);padding:9px 13px;border-radius:14px;background:var(--theirs);overflow-wrap:anywhere;white-space:pre-wrap}
-  .msg.mine{align-self:flex-end;background:var(--accent);color:var(--accent-ink)}
+  #msgs{flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+  .msg{max-width:min(75%,560px);padding:10px 16px;border-radius:14px;overflow-wrap:anywhere}
+  .msg:not(.mine){
+    align-self:flex-start;
+    background:var(--theirs);
+    color:var(--ink);
+    border-radius:12px;
+    width:clamp(180px, 46%, 460px);
+    max-width:85%;
+    display:flex;
+    justify-content:space-between;
+    align-items:flex-end;
+    gap:16px;
+    box-shadow:none;
+    border:none;
+  }
+  .msg:not(.mine) .msg-body{flex:1;white-space:pre-wrap;line-height:1.4}
+  .msg:not(.mine) .meta{margin:0;display:flex;align-items:center;gap:6px;font-size:11px;color:var(--mute);opacity:.85;flex-shrink:0;align-self:flex-end}
+  .msg.mine{
+    align-self:flex-end;
+    background:var(--accent);
+    color:var(--accent-ink);
+    border-radius:14px;
+    padding:9px 14px;
+    display:flex;
+    flex-direction:column;
+    min-width:70px;
+  }
+  .msg.mine .msg-body{white-space:pre-wrap;line-height:1.4}
+  .msg.mine .meta{display:flex;justify-content:flex-end;align-items:center;gap:6px;font-size:11px;opacity:.85;margin-top:2px}
   .msg a{color:inherit;text-decoration:underline}
-  .meta{display:flex;justify-content:flex-end;gap:6px;font-size:11px;opacity:.8;margin-top:2px;white-space:normal}
   .tick.seen{color:var(--seen);font-weight:700}
   .edit{background:none;border:0;padding:0;font-size:11px;text-decoration:underline;cursor:pointer;color:inherit}
   .sys{align-self:center;color:var(--mute);font-size:13px}
