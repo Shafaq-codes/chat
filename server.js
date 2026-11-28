@@ -277,10 +277,12 @@ async function verifyCaptcha(token, ip) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 5000);
   try {
     const body = new URLSearchParams({ secret: TURNSTILE_SECRET, response: token });
-    if (ip) body.set('remoteip', ip);
     const r = await fetch(TURNSTILE_VERIFY_URL, { method: 'POST', body, signal: ctl.signal });
     const d = await r.json();
-    return d.success === true && (!d.action || d.action === 'join');
+    if (!d.success) {
+      console.error('Turnstile verification error from Cloudflare:', d);
+    }
+    return d.success === true;
   } catch (e) { console.error('captcha check failed:', e.message); return false; }
   finally { clearTimeout(timer); }
 }
