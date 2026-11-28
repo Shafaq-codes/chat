@@ -91,12 +91,7 @@ function open(name) {
 function chatUI() {
   const c = convos[current], isBlocked = blocked.has(current);
   $('title').textContent = '@' + current;
-  const status = c.typing ? 'typing…' : isBlocked ? 'blocked' : c.online ? 'online' : c.online === false ? 'offline' : '';
-  const subEl = $('sub');
-  subEl.textContent = status;
-  subEl.className = 'status-sub ' + (c.typing ? 'status-typing' : isBlocked ? 'status-blocked' : c.online ? 'status-online' : 'status-offline');
-  const avatar = $('headAvatar');
-  if (avatar) avatar.textContent = current ? current.charAt(0).toUpperCase() : '💬';
+  $('sub').textContent = c.typing ? 'typing…' : isBlocked ? 'blocked' : c.online ? 'online' : c.online === false ? 'offline' : '';
   $('blockBtn').classList.toggle('hidden', isBlocked);
   $('send').classList.toggle('hidden', isBlocked);
   $('blockedBar').classList.toggle('hidden', !isBlocked);

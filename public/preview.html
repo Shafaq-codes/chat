@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>QuickChat – Final Color Theme Preview</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="app chat" id="app">
+  <aside>
+    <div class="sidebar-header me">
+      <div>
+        <b id="meName">@laptop</b>
+        <small class="subtitle">Others find you by this username.</small>
+      </div>
+      <button class="ghost" id="leave">Leave</button>
+    </div>
+    <div class="search">
+      <input id="q" placeholder="Find a username">
+    </div>
+    <div class="conversations-label label">Conversations</div>
+    <div id="list">
+      <button class="row conversation active">
+        <span class="online-dot dot"></span>
+        <span class="n">@shafaqq</span>
+      </button>
+    </div>
+  </aside>
+  <main>
+    <div class="chat-header head">
+      <button class="back" id="back" aria-label="Back to conversations">←</button>
+      <div class="ttl">
+        <b id="title">@shafaqq</b>
+        <small id="sub" class="status">online</small>
+      </div>
+      <button class="block-btn" id="blockBtn">Block</button>
+    </div>
+    <div class="chat-notice note">Chats are shown to both of you and deleted 24 hours after they’re sent.</div>
+    <div class="messages" id="msgs">
+      <div class="msg mine sent">
+        <span class="msg-body">hey</span>
+        <div class="meta"><span>22:56 ✓✓</span></div>
+      </div>
+      <div class="msg received">
+        <span class="msg-body">Hi</span>
+        <div class="meta"><span>22:56</span></div>
+      </div>
+      <div class="msg mine sent">
+        <span class="msg-body">Ab dekho, bilkul clean and compact chat bubbles ban gaye hain! 🚀</span>
+        <div class="meta"><span>22:58 ✓✓</span></div>
+      </div>
+      <div class="msg received">
+        <span class="msg-body">Haan, ab WhatsApp/Telegram jaisi natural chat lag rahi hai.</span>
+        <div class="meta"><span>22:59</span></div>
+      </div>
+    </div>
+    <form class="composer" id="send" autocomplete="off" onsubmit="event.preventDefault();">
+      <input id="text" placeholder="Type a message or paste a link">
+      <button class="btn send-btn" type="submit">Send</button>
+    </form>
+  </main>
+</div>
+</body>
+</html>
