@@ -11,7 +11,7 @@ function memoryStore() {
     kind: 'memory (data is lost on restart)',
     async init() {},
     async loadAll() { return { users: [], msgs: [], retired: [] }; },
-    saveUser() {}, deleteUser() {}, saveMsg() {}, deleteMsg() {}, saveRetired() {},
+    saveUser() {}, deleteUser() {}, saveMsg() {}, deleteMsg() {}, saveRetired() {}, deleteRetired() {},
     saveAdminLog(e) {
       memLogs.unshift({ ...e, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), createdAt: new Date() });
       if (memLogs.length > 200) memLogs.pop();
@@ -47,6 +47,7 @@ function mongoStore(uri, TTL) {
     saveUser: guard((name, u) => col('users').updateOne({ _id: name }, { $set: { tokenHash: u.tokenHash, blocked: u.blocked } }, { upsert: true })),
     deleteUser: guard((name) => col('users').deleteOne({ _id: name })),
     saveRetired: guard((name) => col('retired').replaceOne({ _id: name }, { _id: name }, { upsert: true })),
+    deleteRetired: guard((name) => col('retired').deleteOne({ _id: name })),
     saveMsg: guard((m) => col('msgs').replaceOne({ _id: m.id }, {
       _id: m.id, from: m.from, to: m.to, text: m.text, ts: m.ts, edited: m.edited, status: m.status, hidden: m.hidden,
       expiresAt: new Date(m.ts + TTL),

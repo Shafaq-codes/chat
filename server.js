@@ -162,7 +162,10 @@ app.post('/api/admin/retire', requireAdmin, async (req, res) => {
   if (u) {
     for (const sId of u.socks) {
       const s = io.sockets.sockets.get(sId);
-      if (s) s.disconnect(true);
+      if (s) {
+        s.emit('kicked', { reason: 'Your username has been permanently retired by administrator.' });
+        s.disconnect(true);
+      }
     }
     inbox.delete(name);
     users.delete(name);
@@ -171,6 +174,52 @@ app.post('/api/admin/retire', requireAdmin, async (req, res) => {
   retired.add(name);
   await store.saveRetired(name);
   await store.saveAdminLog({ type: 'BAN_USER', detail: `Username @${name} permanently retired/banned by admin`, ip: req.ip });
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/free-user', requireAdmin, async (req, res) => {
+  const { username } = req.body || {};
+  const name = clean(username);
+  if (!name) return res.status(400).json({ ok: false, error: 'Username required.' });
+  const u = users.get(name);
+  if (u) {
+    for (const sId of u.socks) {
+      const s = io.sockets.sockets.get(sId);
+      if (s) {
+        s.emit('kicked', { reason: 'Your session has been reset by administrator.' });
+        s.disconnect(true);
+      }
+    }
+    inbox.delete(name);
+    users.delete(name);
+  }
+  retired.delete(name);
+  await store.deleteUser(name);
+  await store.deleteRetired(name);
+  await store.saveAdminLog({ type: 'FREE_USER', detail: `Username @${name} released and session cleared`, ip: req.ip });
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/free-user', requireAdmin, async (req, res) => {
+  const { username } = req.body || {};
+  const name = clean(username);
+  if (!name) return res.status(400).json({ ok: false, error: 'Username required.' });
+  const u = users.get(name);
+  if (u) {
+    for (const sId of u.socks) {
+      const s = io.sockets.sockets.get(sId);
+      if (s) {
+        s.emit('kicked', { reason: 'Your session was reset by administrator. You are logged out.' });
+        s.disconnect(true);
+      }
+    }
+    inbox.delete(name);
+    users.delete(name);
+  }
+  retired.delete(name);
+  await store.deleteUser(name);
+  if (store.deleteRetired) await store.deleteRetired(name);
+  await store.saveAdminLog({ type: 'FREE_USER', detail: `Username @${name} was freed & logged out from devices by admin`, ip: req.ip });
   res.json({ ok: true });
 });
 

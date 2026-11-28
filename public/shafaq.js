@@ -224,8 +224,9 @@
         <td><strong>@${escapeHtml(u.name)}</strong></td>
         <td>${statusBadge}</td>
         <td>${u.sockets} active socket(s)</td>
-        <td>
-          ${u.online ? `<button class="btn-sm-danger btn-kick" data-name="${escapeHtml(u.name)}">Kick</button>` : '-'}
+        <td style="display:flex; gap:6px;">
+          ${u.online ? `<button class="btn-sm-danger btn-kick" data-name="${escapeHtml(u.name)}">Kick</button>` : ''}
+          <button class="btn-sm-danger btn-free" style="background:#fef3c7; color:#b45309; border-color:#fcd34d;" data-name="${escapeHtml(u.name)}">Free & Logout</button>
         </td>
       </tr>`;
     }).join('');
@@ -240,6 +241,20 @@
           loadOverview();
         } catch (e) {
           alert('Failed to kick user: ' + e.message);
+        }
+      });
+    });
+
+    // Attach free username handlers
+    onlineTableBody.querySelectorAll('.btn-free').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.dataset.name;
+        if (!confirm(`Free @${username} and force-logout on all devices? Anyone will be able to register this username again.`)) return;
+        try {
+          await apiCall('/api/admin/free-user', 'POST', { username });
+          loadOverview();
+        } catch (e) {
+          alert('Failed to free user: ' + e.message);
         }
       });
     });
