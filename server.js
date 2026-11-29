@@ -236,6 +236,10 @@ app.post('/api/admin/delete-msg', requireAdmin, async (req, res) => {
 
 app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore', index: 'index.html' }));
 
+// Health check and ping endpoints (for keep-alive and monitoring)
+app.get('/health', (req, res) => res.status(200).send('OK'));
+app.get('/ping', (req, res) => res.status(200).send('pong'));
+
 app.get('/config.json', (req, res) => res.json({ turnstileSiteKey: CAPTCHA_ON ? TURNSTILE_SITE_KEY : '' }));
 
 const server = http.createServer(app);
@@ -535,6 +539,19 @@ process.on('unhandledRejection', (e) => console.error('unhandled:', e && e.messa
     server.listen(PORT, () => {
       console.log('Chat running on http://localhost:' + PORT + ' | storage: ' + store.kind + ' | captcha: ' + (CAPTCHA_ON ? 'on' : 'OFF'));
       if (!CAPTCHA_ON) console.warn('WARNING: CAPTCHA is off. Set TURNSTILE_SITE_KEY and TURNSTILE_SECRET before a public launch.');
+
+      // Keep Render free tier awake by pinging external public URL every 10 minutes
+      const PING_TARGET = process.env.PING_TARGET || process.env.RENDER_EXTERNAL_URL || (process.env.RENDER ? 'https://quickchat.shafaq.me' : null);
+      if (PING_TARGET) {
+        const client = PING_TARGET.startsWith('https') ? https : http;
+        setInterval(() => {
+          client.get(`${PING_TARGET}/health`, (r) => {
+            r.resume();
+          }).on('error', (err) => {
+            // silent ignore
+          });
+        }, 10 * 60 * 1000).unref();
+      }
     });
   } catch (e) { console.error('Startup failed:', e.message); process.exit(1); }
 })();

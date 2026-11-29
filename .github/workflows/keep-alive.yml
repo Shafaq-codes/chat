@@ -1,0 +1,16 @@
+name: Keep Render Service Awake
+
+on:
+  schedule:
+    # Runs every 14 minutes (Render free tier goes to sleep after 15 min of inactivity)
+    - cron: '*/14 * * * *'
+  workflow_dispatch:
+
+jobs:
+  keep-awake:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Live Website & Health Endpoint
+        run: |
+          curl -s -o /dev/null -w "Custom domain response: %{http_code}\n" https://quickchat.shafaq.me/health || true
+          curl -s -o /dev/null -w "Render direct domain response: %{http_code}\n" https://quick-chat-fw4q.onrender.com/health || true
