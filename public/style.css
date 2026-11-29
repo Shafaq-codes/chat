@@ -238,7 +238,7 @@ aside { width: 330px; min-width: 320px; max-width: 40%; border-right: 1px solid 
 .empty { padding: 16px; color: var(--mute); font-size: 14px; }
 
 /* Main Chat Area */
-main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: #fff; }
+main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: #fff; position: relative; }
 
 /* Right top bar: "@shafaqq" + Block */
 .head, .chat-header {
@@ -659,4 +659,118 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; background:
   text-align: center;
   color: #64748b;
   font-size: 14px;
+}
+
+/* ==========================================================================
+   Emoji Picker & Composer Button
+   ========================================================================== */
+
+.emoji-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  border: 2px solid #cfd8e0;
+  background: #f8fafc;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+  padding: 0;
+}
+.emoji-btn:hover {
+  background: #e6f4f1;
+  color: var(--teal);
+  border-color: var(--teal);
+  transform: scale(1.04);
+}
+.emoji-btn.active {
+  background: var(--teal);
+  color: #fff;
+  border-color: var(--teal);
+}
+
+.emoji-picker {
+  position: absolute;
+  bottom: 74px;
+  left: 14px;
+  width: 320px;
+  max-width: calc(100vw - 28px);
+  background: #ffffff;
+  border: 1px solid #dbe3ea;
+  border-radius: 16px;
+  box-shadow: 0 15px 35px -5px rgba(15, 23, 42, 0.2), 0 0 0 1px rgba(226, 232, 240, 0.8);
+  z-index: 100;
+  animation: emojiPop 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+}
+@keyframes emojiPop {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.emoji-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid #edf2f7;
+  background: #f8fafc;
+}
+.emoji-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
+.emoji-tabs {
+  display: flex;
+  gap: 3px;
+}
+.emoji-tab {
+  background: none;
+  border: none;
+  font-size: 16px;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+  transition: all 0.15s ease;
+  opacity: 0.65;
+}
+.emoji-tab:hover {
+  opacity: 1;
+  background: #e2e8f0;
+}
+.emoji-tab.active {
+  opacity: 1;
+  background: #e6f4f1;
+  transform: scale(1.1);
+}
+
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  padding: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+  user-select: none;
+}
+.emoji-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  font-size: 20px;
+  border-radius: 8px;
+  cursor: pointer;
+  background: none;
+  border: none;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.emoji-item:hover {
+  background: #e6f4f1;
+  transform: scale(1.22);
 }

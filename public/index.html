@@ -48,9 +48,29 @@
     <div id="msgs"><p class="placeholder">Pick a conversation or search for someone who’s online.</p></div>
     <div class="bar hidden" id="editBar"><span>Editing message</span><button class="ghost" id="cancelEdit" type="button">Cancel</button></div>
     <div class="bar hidden" id="blockedBar"><span id="blockedTxt"></span><button class="ghost" id="unblockBtn" type="button">Unblock</button></div>
-    <form id="send" class="hidden" autocomplete="off">
+    <div class="emoji-picker hidden" id="emojiPicker">
+      <div class="emoji-header">
+        <span class="emoji-title">Emojis</span>
+        <div class="emoji-tabs" id="emojiTabs">
+          <button type="button" class="emoji-tab active" data-cat="smileys" title="Smileys">😀</button>
+          <button type="button" class="emoji-tab" data-cat="gestures" title="Gestures">👍</button>
+          <button type="button" class="emoji-tab" data-cat="hearts" title="Hearts">❤️</button>
+          <button type="button" class="emoji-tab" data-cat="fun" title="Party & Fun">🎉</button>
+        </div>
+      </div>
+      <div class="emoji-grid" id="emojiGrid"></div>
+    </div>
+    <form id="send" class="hidden composer" autocomplete="off">
+      <button type="button" class="emoji-btn" id="emojiBtn" title="Emojis" aria-label="Insert emoji">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="M8 14s1.5 2 4 2 4-2 4-2"></path>
+          <line x1="9" y1="9" x2="9.01" y2="9"></line>
+          <line x1="15" y1="9" x2="15.01" y2="9"></line>
+        </svg>
+      </button>
       <input id="text" type="text" placeholder="Type a message or paste a link" maxlength="2000" autocomplete="off" aria-label="Message text">
-      <button class="btn" type="submit">Send</button>
+      <button class="btn send-btn" type="submit">Send</button>
     </form>
   </main>
 </div>
