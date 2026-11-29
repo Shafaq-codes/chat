@@ -234,6 +234,25 @@ app.post('/api/admin/delete-msg', requireAdmin, async (req, res) => {
   res.status(404).json({ ok: false, error: 'Message not found.' });
 });
 
+app.post('/api/admin/reset-all', requireAdmin, async (req, res) => {
+  for (const [name, u] of users) {
+    for (const sId of u.socks) {
+      const s = io.sockets.sockets.get(sId);
+      if (s) {
+        s.emit('kicked', { reason: 'System has been reset by administrator. Please pick a new username.' });
+        s.disconnect(true);
+      }
+    }
+  }
+  users.clear();
+  msgs.clear();
+  inbox.clear();
+  sentCount.clear();
+  retired.clear();
+  await store.saveAdminLog({ type: 'SYSTEM_RESET_ALL', detail: 'All sessions, users, and messages wiped by admin', ip: req.ip });
+  res.json({ ok: true, message: 'All in-memory state cleared and all sockets disconnected.' });
+});
+
 app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore', index: 'index.html' }));
 
 // Health check and ping endpoints (for keep-alive and monitoring)
