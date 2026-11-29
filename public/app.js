@@ -192,6 +192,91 @@ $('leave').addEventListener('click', () => {
   });
 });
 
+function showBlockedModal() {
+  let overlay = $('modalOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'modalOverlay';
+    overlay.className = 'modal-overlay';
+    document.body.appendChild(overlay);
+  }
+
+  function renderBlockedRows() {
+    const listEl = overlay.querySelector('#blockedUsersList');
+    if (!listEl) return;
+    listEl.innerHTML = '';
+    const usersArr = Array.from(blocked);
+    if (!usersArr.length) {
+      listEl.innerHTML = `
+        <div class="empty-blocked">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" style="margin-bottom:8px;"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
+          <p>No blocked users.</p>
+        </div>
+      `;
+      return;
+    }
+    usersArr.forEach((user) => {
+      const row = document.createElement('div');
+      row.className = 'blocked-user-row';
+      row.innerHTML = `
+        <div class="blocked-user-info">
+          <span class="blocked-dot"></span>
+          <span>@${user}</span>
+        </div>
+        <button class="unblock-action-btn" type="button">Unblock</button>
+      `;
+      row.querySelector('.unblock-action-btn').onclick = () => {
+        socket.emit('unblock', user, () => {
+          blocked.delete(user);
+          if (current === user) {
+            chatUI();
+            if ($('text')) $('text').focus();
+          }
+          showToast('Unblocked @' + user, 'success');
+          renderBlockedRows();
+        });
+      };
+      listEl.appendChild(row);
+    });
+  }
+
+  overlay.innerHTML = `
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-icon-wrap primary">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
+      </div>
+      <h3 class="modal-title">Blocked Users</h3>
+      <p class="modal-desc" style="margin-bottom:12px;">Users you have blocked cannot message you or see your online status.</p>
+      <div class="blocked-list" id="blockedUsersList"></div>
+      <div class="modal-actions">
+        <button class="modal-btn confirm-primary" id="modalClose">Done</button>
+      </div>
+    </div>
+  `;
+
+  renderBlockedRows();
+
+  const close = () => {
+    overlay.classList.remove('open');
+    document.removeEventListener('keydown', handleKey);
+  };
+  const handleKey = (e) => {
+    if (e.key === 'Escape') close();
+  };
+
+  overlay.querySelector('#modalClose').onclick = close;
+  overlay.onclick = (e) => {
+    if (e.target === overlay) close();
+  };
+
+  document.addEventListener('keydown', handleKey);
+  requestAnimationFrame(() => overlay.classList.add('open'));
+}
+
+if ($('blockedListBtn')) {
+  $('blockedListBtn').addEventListener('click', showBlockedModal);
+}
+
 // ---- search
 let timer;
 $('q').addEventListener('input', () => {

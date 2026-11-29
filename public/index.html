@@ -24,7 +24,13 @@
 
 <div id="app" class="hidden">
   <aside>
-    <div class="me"><div><span id="meName"></span><small>Others find you by this username.</small></div><button class="ghost" id="leave">Leave</button></div>
+    <div class="me">
+      <div><span id="meName"></span><small>Others find you by this username.</small></div>
+      <div class="me-btns">
+        <button class="ghost" id="blockedListBtn" type="button">Blocked</button>
+        <button class="ghost" id="leave" type="button">Leave</button>
+      </div>
+    </div>
     <div class="search">
       <input id="q" type="text" placeholder="Find a username" autocomplete="off" aria-label="Find a username">
       <div id="results"></div>
