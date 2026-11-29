@@ -480,6 +480,17 @@ io.on('connection', (socket) => {
     cb({ ok: true });
   });
 
+  on('unsend', (id, cb) => {
+    if (!me) return cb({ ok: false, error: 'Pick a username first.' });
+    const m = msgs.get(str(id, 64));
+    if (!m || m.from !== me || !alive(m)) return cb({ ok: false, error: 'Message not found or expired.' });
+    delMsg(m);
+    const target = users.get(m.to);
+    if (!m.hidden && target && !target.blocked.has(me)) emitTo(m.to, 'unsent', { id: m.id, from: me });
+    emitTo(me, 'unsent', { id: m.id, from: me });
+    cb({ ok: true });
+  });
+
   on('typing', (p) => {
     if (!me || !p || typeof p !== 'object') return;
     const to = clean(p.to), target = users.get(to);

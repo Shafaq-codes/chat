@@ -81,18 +81,24 @@
     <div class="messages" id="msgs">
       <div class="msg mine sent">
         <span class="msg-body">hey</span>
-        <div class="meta"><span>22:56 ✓✓</span></div>
+        <div class="meta">
+          <button class="unsend" type="button" onclick="previewUnsend(this)">Unsend</button>
+          <span>22:56 ✓✓</span>
+        </div>
       </div>
       <div class="msg received">
         <span class="msg-body">Hi</span>
         <div class="meta"><span>22:56</span></div>
       </div>
       <div class="msg mine sent">
-        <span class="msg-body">Ab sidebar mein Pin (max 3) aur Remove button add ho gaya hai! 📌❌</span>
-        <div class="meta"><span>22:58 ✓✓</span></div>
+        <span class="msg-body">Ab har message ke sath Unsend option bhi add ho gaya hai! 🔥</span>
+        <div class="meta">
+          <button class="unsend" type="button" onclick="previewUnsend(this)">Unsend</button>
+          <span>22:58 ✓✓</span>
+        </div>
       </div>
       <div class="msg received">
-        <span class="msg-body">Mast! Kisi bhi chat ko pin kar sakte hain aur list se remove bhi kar sakte hain.</span>
+        <span class="msg-body">Awesome! Sender aur receiver dono side se message delete ho jayega.</span>
         <div class="meta"><span>22:59</span></div>
       </div>
     </div>
@@ -337,10 +343,25 @@
     const msgs = document.getElementById('msgs');
     const d = document.createElement('div');
     d.className = 'msg mine sent';
-    d.innerHTML = '<span class="msg-body">' + val.replace(/</g, '&lt;') + '</span><div class="meta"><span>' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' ✓</span></div>';
+    d.innerHTML = '<span class="msg-body">' + val.replace(/</g, '&lt;') + '</span><div class="meta"><button class="unsend" type="button" onclick="previewUnsend(this)">Unsend</button><span>' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' ✓</span></div>';
     msgs.appendChild(d);
     input.value = '';
     msgs.scrollTop = msgs.scrollHeight;
+  }
+
+  function previewUnsend(btn) {
+    showConfirm({
+      title: 'Unsend Message?',
+      message: 'This message will be permanently deleted for both of you.',
+      confirmText: 'Unsend',
+      cancelText: 'Cancel',
+      type: 'danger',
+      onConfirm: () => {
+        const msgEl = btn.closest('.msg');
+        if (msgEl) msgEl.remove();
+        showToast('Message unsent');
+      }
+    });
   }
 </script>
 </body>

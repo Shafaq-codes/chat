@@ -360,7 +360,7 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; background:
   user-select: none;
 }
 
-.meta .edit {
+.meta .edit, .meta .unsend {
   background: none;
   border: 0;
   padding: 0;
@@ -368,7 +368,12 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; background:
   text-decoration: underline;
   cursor: pointer;
   color: inherit;
-  margin-right: 4px;
+  margin-right: 5px;
+  opacity: 0.85;
+  transition: opacity 0.15s ease;
+}
+.meta .edit:hover, .meta .unsend:hover {
+  opacity: 1;
 }
 .tick.seen { color: var(--seen); font-weight: 700; }
 .msg a { color: inherit; text-decoration: underline; }

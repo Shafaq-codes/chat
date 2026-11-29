@@ -474,6 +474,11 @@ function bubble(m) {
     ed.setAttribute('aria-label', 'Edit this message');
     ed.addEventListener('click', () => startEdit(m));
     meta.appendChild(ed);
+
+    const un = document.createElement('button'); un.className = 'unsend'; un.type = 'button'; un.textContent = 'Unsend';
+    un.setAttribute('aria-label', 'Unsend this message');
+    un.addEventListener('click', () => unsendMsg(m));
+    meta.appendChild(un);
   }
   if (m.edited) { const e = document.createElement('span'); e.textContent = 'edited'; meta.appendChild(e); }
   const t = document.createElement('span');
@@ -529,6 +534,37 @@ $('send').addEventListener('submit', (e) => {
   $('text').value = '';
 });
 
+function unsendMsg(m) {
+  showConfirm({
+    title: 'Unsend Message?',
+    message: 'This message will be permanently deleted for both of you.',
+    confirmText: 'Unsend',
+    cancelText: 'Cancel',
+    type: 'danger',
+    onConfirm: () => {
+      socket.emit('unsend', m.id, (res) => {
+        if (!res.ok) {
+          showToast(res.error || 'Could not unsend message.', 'warning');
+          return;
+        }
+        removeLocalMsg(m.id);
+        showToast('Message unsent');
+      });
+    }
+  });
+}
+
+function removeLocalMsg(id) {
+  for (const c of Object.values(convos)) {
+    const idx = c.msgs.findIndex((m) => m.id === id);
+    if (idx !== -1) {
+      c.msgs.splice(idx, 1);
+      break;
+    }
+  }
+  if (current) renderMsgs();
+}
+
 // ---- typing indicator
 let lastTyping = 0, typingOff;
 function sendTyping(on) {
@@ -553,6 +589,9 @@ function markSeen() {
 document.addEventListener('visibilitychange', markSeen);
 
 // ---- live events
+socket.on('unsent', ({ id }) => {
+  removeLocalMsg(id);
+});
 socket.on('dm', (m) => {
   if (removed.has(m.from)) {
     removed.delete(m.from);
