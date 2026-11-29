@@ -552,7 +552,7 @@ process.on('unhandledRejection', (e) => console.error('unhandled:', e && e.messa
       if (!CAPTCHA_ON) console.warn('WARNING: CAPTCHA is off. Set TURNSTILE_SITE_KEY and TURNSTILE_SECRET before a public launch.');
 
       // Keep Render free tier awake by pinging external public URL every 10 minutes
-      const PING_TARGET = process.env.PING_TARGET || process.env.RENDER_EXTERNAL_URL || (process.env.RENDER ? 'https://quickchat.shafaq.me' : null);
+      const PING_TARGET = process.env.PING_TARGET || process.env.RENDER_EXTERNAL_URL || (process.env.RENDER ? 'https://chat.shafaq.me' : null);
       if (PING_TARGET) {
         const client = PING_TARGET.startsWith('https') ? https : http;
         setInterval(() => {

@@ -12,5 +12,5 @@ jobs:
     steps:
       - name: Ping Live Website & Health Endpoint
         run: |
-          curl -s -o /dev/null -w "Custom domain response: %{http_code}\n" https://quickchat.shafaq.me/health || true
+          curl -s -o /dev/null -w "Custom domain response: %{http_code}\n" https://chat.shafaq.me/health || curl -s -o /dev/null https://quickchat.shafaq.me/health || true
           curl -s -o /dev/null -w "Render direct domain response: %{http_code}\n" https://quick-chat-fw4q.onrender.com/health || true
