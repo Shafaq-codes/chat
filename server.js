@@ -48,7 +48,7 @@ app.use((req, res, next) => {
   if (FORCE_HTTPS && !req.secure) return res.redirect(301, 'https://' + req.headers.host + req.originalUrl);
   res.set({
     'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'" + CF + "; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; " +
-      "connect-src 'self' ws: wss:" + CF + "; " + (CAPTCHA_ON ? "frame-src https://challenges.cloudflare.com; " : "") +
+      "connect-src 'self' ws: wss:" + CF + "; " + (CAPTCHA_ON ? "frame-src https://challenges.cloudflare.com; child-src https://challenges.cloudflare.com; " : "") +
       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
@@ -269,7 +269,9 @@ const io = new Server(server, {
     if (!origin) return cb(null, true);
     let host = '';
     try { host = new URL(origin).host; } catch (e) { return cb(null, false); }
-    cb(null, host === req.headers.host || ALLOWED_ORIGINS.includes(origin));
+    const fwdHost = req.headers['x-forwarded-host'];
+    const ok = host === req.headers.host || (fwdHost && host === fwdHost) || ALLOWED_ORIGINS.includes(origin) || origin.endsWith('shafaq.me') || origin.endsWith('.onrender.com');
+    cb(null, ok);
   },
 });
 

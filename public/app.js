@@ -170,6 +170,7 @@ function addMsg(peer, m) {
 $('loginForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const name = $('uname').value.trim().toLowerCase(), s = saved();
+  if (!name) { $('loginErr').textContent = 'Please enter a username.'; $('uname').focus(); return; }
   const tok = s && s.name === name ? s.token : null;   // returning with a saved session needs no CAPTCHA
   if (!tok && siteKey && !captchaToken) { $('loginErr').textContent = 'Please complete the verification below first.'; return; }
   join(name, tok, (err) => { $('loginErr').textContent = err; resetCaptcha(); }, captchaToken);
@@ -641,23 +642,49 @@ setInterval(() => {
 
 // ---- Cloudflare Turnstile CAPTCHA (only when the server has it switched on)
 let siteKey = '', widgetId = null, captchaToken = '';
-function resetCaptcha() { captchaToken = ''; if (widgetId !== null && window.turnstile) window.turnstile.reset(widgetId); }
-function renderCaptcha() {
-  if (widgetId !== null) return;
-  if (!window.turnstile) { setTimeout(renderCaptcha, 250); return; }
-  widgetId = window.turnstile.render('#captcha', {
-    sitekey: siteKey, action: 'join',
-    callback: (t) => { captchaToken = t; $('loginErr').textContent = ''; },
-    'expired-callback': () => { captchaToken = ''; },
-    'error-callback': () => { captchaToken = ''; $('loginErr').textContent = 'Verification could not load. Refresh the page and try again.'; },
-  });
+function resetCaptcha() {
+  captchaToken = '';
+  if (widgetId !== null && window.turnstile) {
+    try { window.turnstile.reset(widgetId); } catch (e) {}
+  }
 }
+function renderCaptcha() {
+  if (!siteKey || widgetId !== null) return;
+  const el = $('captcha');
+  if (!el) return;
+  if (!window.turnstile) { setTimeout(renderCaptcha, 200); return; }
+  try {
+    widgetId = window.turnstile.render('#captcha', {
+      sitekey: siteKey,
+      action: 'join',
+      callback: (t) => { captchaToken = t; $('loginErr').textContent = ''; },
+      'expired-callback': () => { captchaToken = ''; },
+      'error-callback': (err) => {
+        captchaToken = '';
+        console.warn('Turnstile error:', err);
+        $('loginErr').textContent = 'Verification error. Please refresh the page.';
+      },
+    });
+  } catch (e) {
+    console.error('Failed to render turnstile:', e);
+  }
+}
+window.onloadTurnstileCallback = renderCaptcha;
+
 fetch('/config.json').then((r) => r.json()).then((c) => {
   siteKey = c.turnstileSiteKey || '';
   if (!siteKey) return;
-  const s = document.createElement('script');
-  s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true;
-  document.head.appendChild(s); renderCaptcha();
+  if (window.turnstile) {
+    renderCaptcha();
+  } else {
+    const s = document.createElement('script');
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onloadTurnstileCallback';
+    s.async = true;
+    s.defer = true;
+    s.onload = renderCaptcha;
+    document.head.appendChild(s);
+    setTimeout(renderCaptcha, 500);
+  }
 }).catch(() => {});
 
 // ---- random username (e.g. swift_tiger_42). Every word is 7 letters or fewer, so a name is never longer than 18 characters.
@@ -753,92 +780,3 @@ function initEmojiPicker() {
 }
 
 initEmojiPicker();
-
-// ---- Emoji Picker
-const EMOJI_CATEGORIES = {
-  smileys: ['😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣', '😊', '😇', '🙂', '😉', '😌', '😍', '🥰', '😘', '😋', '😛', '😜', '🤪', '😎', '🥳', '😏', '😒', '🥺', '😢', '😭', '😤', '😡', '🤯', '😱', '🤫', '🥱', '😴', '🤤'],
-  gestures: ['👍', '👎', '👌', '✌️', '🤞', '🫰', '🤙', '🤝', '👏', '🙌', '🫶', '🙏', '💪', '🫡', '👋', '👊', '✊', '✋', '🤚', '👈', '👉', '👆', '👇', '🖕', '💅', '✨', '🔥', '💯', '💥', '⚡'],
-  hearts: ['❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💖', '💗', '💓', '💞', '💕', '💌', '💘', '💝', '💟', '💔', '❤️‍🔥', '❤️‍🩹', '💋', '🫂', '🌹', '💐', '🌸'],
-  fun: ['🎉', '🎊', '🎈', '🎂', '🎁', '🏆', '🥇', '👑', '💎', '🚀', '⭐', '🌟', '🍿', '🍕', '🍔', '🍟', '🍻', '☕', '🍦', '🍫', '🍩', '🎮', '🎲', '🎯', '🎸', '⚽', '🏀', '🔥', '👀', '💀']
-};
-
-function setupEmojiPicker(pickerId = 'emojiPicker', btnId = 'emojiBtn', inputId = 'text') {
-  const picker = document.getElementById(pickerId);
-  const btn = document.getElementById(btnId);
-  const input = document.getElementById(inputId);
-  if (!picker || !btn || !input) return;
-  const grid = picker.querySelector('.emoji-grid');
-  const tabs = picker.querySelectorAll('.emoji-tab');
-  if (!grid) return;
-
-  let currentCategory = 'smileys';
-
-  function renderCategory(cat) {
-    grid.innerHTML = '';
-    const emojis = EMOJI_CATEGORIES[cat] || [];
-    emojis.forEach((em) => {
-      const b = document.createElement('button');
-      b.className = 'emoji-item';
-      b.type = 'button';
-      b.textContent = em;
-      b.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        insertEmoji(em);
-      });
-      grid.appendChild(b);
-    });
-  }
-
-  function insertEmoji(emoji) {
-    const start = input.selectionStart ?? input.value.length;
-    const end = input.selectionEnd ?? input.value.length;
-    const val = input.value;
-    input.value = val.substring(0, start) + emoji + val.substring(end);
-    input.focus();
-    input.selectionStart = input.selectionEnd = start + emoji.length;
-    input.dispatchEvent(new Event('input'));
-  }
-
-  tabs.forEach((tab) => {
-    tab.addEventListener('click', (e) => {
-      e.stopPropagation();
-      tabs.forEach((t) => t.classList.remove('active'));
-      tab.classList.add('active');
-      currentCategory = tab.getAttribute('data-cat');
-      renderCategory(currentCategory);
-    });
-  });
-
-  renderCategory(currentCategory);
-
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const isHidden = picker.classList.contains('hidden');
-    if (isHidden) {
-      picker.classList.remove('hidden');
-      btn.classList.add('active');
-    } else {
-      picker.classList.add('hidden');
-      btn.classList.remove('active');
-    }
-  });
-
-  picker.addEventListener('click', (e) => e.stopPropagation());
-
-  document.addEventListener('click', (e) => {
-    if (!picker.contains(e.target) && e.target !== btn && !btn.contains(e.target)) {
-      picker.classList.add('hidden');
-      btn.classList.remove('active');
-    }
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !picker.classList.contains('hidden')) {
-      picker.classList.add('hidden');
-      btn.classList.remove('active');
-    }
-  });
-}
-
-setupEmojiPicker();
