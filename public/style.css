@@ -114,6 +114,7 @@ aside { width: 320px; min-width: 320px; max-width: 38%; border-right: 1px solid 
 }
 #list { overflow-y: auto; flex: 1; }
 .row {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -121,18 +122,93 @@ aside { width: 320px; min-width: 320px; max-width: 38%; border-right: 1px solid 
   text-align: left;
   background: none;
   border: 0;
-  padding: 14px 16px;
+  padding: 13px 16px;
   cursor: pointer;
-  font-size: 17px;
+  font-size: 16px;
   color: var(--ink);
   border-bottom: 1px solid #e5ebf0;
-  transition: background 0.15s ease;
+  transition: background 0.15s ease, border-left 0.15s ease;
+  user-select: none;
+  box-sizing: border-box;
 }
 .row:hover { background: #f8fafc; }
 .row.active, .conversation.active {
   background: var(--teal-soft) !important;
   border-left: 4px solid var(--teal) !important;
   font-weight: 600;
+}
+.row.pinned {
+  background: #fbfdfd;
+}
+
+/* Pinned badge next to username */
+.pin-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--teal);
+  margin-left: 2px;
+  flex-shrink: 0;
+}
+
+/* Row action buttons (Pin & Remove) */
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  transform: translateX(4px);
+  flex-shrink: 0;
+}
+.row:hover .row-actions,
+.row:focus-within .row-actions {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
+}
+@media (hover: none) {
+  .row-actions {
+    opacity: 0.85;
+    pointer-events: auto;
+    transform: none;
+  }
+}
+
+.row-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+.row-btn:hover {
+  transform: scale(1.08);
+}
+.row-btn.pin-btn:hover {
+  background: #e6f4f1;
+  color: var(--teal);
+  border-color: var(--teal);
+}
+.row-btn.pin-btn.active {
+  background: var(--teal);
+  color: #ffffff;
+  border-color: var(--teal);
+}
+.row-btn.remove-btn:hover {
+  background: #fee2e2;
+  color: #dc2626;
+  border-color: #f87171;
 }
 
 /* Online dot: solid and sharp, no glow */
@@ -336,4 +412,160 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; background:
   #app:not(.chat) main { display: none; }
   aside { width: 100%; max-width: 100%; }
   .back { display: block; }
+}
+
+/* ==========================================================================
+   Custom Modal Popup & Toast Notifications
+   ========================================================================== */
+
+/* Modal Backdrop */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 9999;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s ease, visibility 0.2s ease;
+}
+.modal-overlay.open {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* Modal Card */
+.modal-card {
+  background: #ffffff;
+  width: 100%;
+  max-width: 390px;
+  border-radius: 20px;
+  box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.25), 0 0 0 1px rgba(226, 232, 240, 0.8);
+  padding: 24px;
+  transform: scale(0.92) translateY(8px);
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  box-sizing: border-box;
+  text-align: center;
+}
+.modal-overlay.open .modal-card {
+  transform: scale(1) translateY(0);
+}
+
+.modal-icon-wrap {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  margin: 0 auto 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.modal-icon-wrap.danger {
+  background: #fee2e2;
+  color: #dc2626;
+}
+.modal-icon-wrap.primary {
+  background: #e6f4f1;
+  color: #0f766e;
+}
+
+.modal-title {
+  font-size: 19px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 8px;
+}
+.modal-desc {
+  font-size: 14.5px;
+  color: #64748b;
+  margin: 0 0 24px;
+  line-height: 1.5;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 10px;
+}
+.modal-btn {
+  flex: 1;
+  padding: 11px 16px;
+  font-size: 14.5px;
+  font-weight: 600;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  border: none;
+}
+.modal-btn.cancel {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+}
+.modal-btn.cancel:hover {
+  background: #e2e8f0;
+  color: #1e293b;
+}
+.modal-btn.confirm-danger {
+  background: #dc2626;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(220, 38, 38, 0.25);
+}
+.modal-btn.confirm-danger:hover {
+  background: #b91c1c;
+}
+.modal-btn.confirm-primary {
+  background: #0f766e;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.25);
+}
+.modal-btn.confirm-primary:hover {
+  background: #0d655e;
+}
+
+/* Toast Notifications */
+.toast-container {
+  position: fixed;
+  top: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 10000;
+  pointer-events: none;
+}
+.toast {
+  background: #0f172a;
+  color: #ffffff;
+  padding: 10px 18px;
+  border-radius: 99px;
+  font-size: 14px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+  pointer-events: auto;
+  opacity: 0;
+  transform: translateY(-10px) scale(0.95);
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.toast.show {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.toast.warning {
+  background: #78350f;
+  color: #fef3c7;
+  border: 1px solid #b45309;
+}
+.toast.success {
+  background: #064e3b;
+  color: #d1fae5;
+  border: 1px solid #059669;
 }

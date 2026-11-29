@@ -4,16 +4,154 @@ let TTL = 24 * 60 * 60 * 1000;   // the server tells us the real value when we j
 const RANK = { sent: 0, delivered: 1, seen: 2 };
 const convos = Object.create(null);      // username -> { msgs, unread, online, typing }
 let me = null, token = null, current = null, editing = null, blocked = new Set();
+let pinned = new Set(), removed = new Set();
 
 // ---- saved session (lets a refresh keep your username and chats)
 function saved() { try { return JSON.parse(localStorage.getItem('gc_session')); } catch (e) { return null; } }
 function save(v) { try { v ? localStorage.setItem('gc_session', JSON.stringify(v)) : localStorage.removeItem('gc_session'); } catch (e) {} }
+
+function loadPinned() {
+  try {
+    const raw = localStorage.getItem('gc_pinned_' + (me || 'guest'));
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) { return []; }
+}
+function savePinned() {
+  try {
+    localStorage.setItem('gc_pinned_' + (me || 'guest'), JSON.stringify([...pinned]));
+  } catch (e) {}
+}
+function loadRemoved() {
+  try {
+    const raw = localStorage.getItem('gc_removed_' + (me || 'guest'));
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) { return []; }
+}
+function saveRemoved() {
+  try {
+    localStorage.setItem('gc_removed_' + (me || 'guest'), JSON.stringify([...removed]));
+  } catch (e) {}
+}
+
+// ---- custom modal and toast notifications
+function showToast(msg, type = 'info') {
+  let container = $('toastContainer');
+  if (!container) {
+    container = document.createElement('div');
+    container.id = 'toastContainer';
+    container.className = 'toast-container';
+    document.body.appendChild(container);
+  }
+  const toast = document.createElement('div');
+  toast.className = 'toast ' + type;
+  toast.textContent = msg;
+  container.appendChild(toast);
+  requestAnimationFrame(() => toast.classList.add('show'));
+  setTimeout(() => {
+    toast.classList.remove('show');
+    setTimeout(() => toast.remove(), 300);
+  }, 2500);
+}
+
+function showConfirm({ title, message, confirmText = 'Confirm', cancelText = 'Cancel', type = 'danger', onConfirm }) {
+  let overlay = $('modalOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'modalOverlay';
+    overlay.className = 'modal-overlay';
+    document.body.appendChild(overlay);
+  }
+  overlay.innerHTML = `
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-icon-wrap ${type}">
+        ${type === 'danger'
+          ? '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 6h18m-2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>'
+          : '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>'
+        }
+      </div>
+      <h3 class="modal-title">${title}</h3>
+      <p class="modal-desc">${message}</p>
+      <div class="modal-actions">
+        <button class="modal-btn cancel" id="modalCancel">${cancelText}</button>
+        <button class="modal-btn confirm-${type}" id="modalConfirm">${confirmText}</button>
+      </div>
+    </div>
+  `;
+
+  const close = () => {
+    overlay.classList.remove('open');
+    document.removeEventListener('keydown', handleKey);
+  };
+  const handleKey = (e) => {
+    if (e.key === 'Escape') close();
+  };
+
+  overlay.querySelector('#modalCancel').onclick = close;
+  overlay.onclick = (e) => {
+    if (e.target === overlay) close();
+  };
+  overlay.querySelector('#modalConfirm').onclick = () => {
+    close();
+    if (onConfirm) onConfirm();
+  };
+
+  document.addEventListener('keydown', handleKey);
+  requestAnimationFrame(() => overlay.classList.add('open'));
+}
+
+function togglePin(name) {
+  if (pinned.has(name)) {
+    pinned.delete(name);
+    showToast('Unpinned @' + name);
+  } else {
+    if (pinned.size >= 3) {
+      showToast('You can only pin up to 3 chats.', 'warning');
+      return;
+    }
+    pinned.add(name);
+    showToast('Pinned @' + name + ' to top', 'success');
+  }
+  savePinned();
+  renderList();
+}
+
+function removeConvo(name) {
+  showConfirm({
+    title: 'Remove Conversation?',
+    message: 'Remove @' + name + ' from your conversation list? (New messages from @' + name + ' will bring it back).',
+    confirmText: 'Remove',
+    cancelText: 'Cancel',
+    type: 'danger',
+    onConfirm: () => {
+      removed.add(name);
+      saveRemoved();
+      if (pinned.has(name)) {
+        pinned.delete(name);
+        savePinned();
+      }
+      if (current === name) {
+        current = null;
+        $('app').classList.remove('chat');
+        $('msgs').innerHTML = '<p class="placeholder">Pick a conversation or search for someone who’s online.</p>';
+        $('title').textContent = 'Guest Chat';
+        $('sub').textContent = '';
+        $('send').classList.add('hidden');
+        $('blockBtn').classList.add('hidden');
+        $('blockedBar').classList.add('hidden');
+      }
+      renderList();
+      showToast('Removed @' + name + ' from conversations');
+    }
+  });
+}
 
 // ---- join / rejoin
 function join(name, tok, onFail, captcha) {
   socket.emit('join', { name, token: tok || undefined, rejoin: !!tok, captcha: captcha || undefined }, (res) => {
     if (!res.ok) return onFail(res.error);
     me = res.username; token = res.token || tok; TTL = res.ttl || TTL; blocked = new Set(res.blocked);
+    pinned = new Set(loadPinned());
+    removed = new Set(loadRemoved());
     save({ name: me, token });
     for (const k of Object.keys(convos)) delete convos[k];
     res.history.forEach((m) => addMsg(m.from === me ? m.to : m.from, m));
@@ -42,8 +180,16 @@ socket.on('connect', () => {
   else { const s = saved(); if (s) join(s.name, s.token, (err) => { save(null); $('loginErr').textContent = '@' + s.name + ': ' + err + ' Pick a new username to continue.'; }); }
 });
 $('leave').addEventListener('click', () => {
-  if (!confirm('Leave and delete this account?\nYour chats will be removed and @' + me + ' can never be used again by anyone, including you.')) return;
-  socket.emit('leave', null, () => { save(null); location.reload(); });
+  showConfirm({
+    title: 'Leave & Delete Account?',
+    message: 'Your chats will be removed and @' + me + ' can never be used again by anyone, including you.',
+    confirmText: 'Leave Forever',
+    cancelText: 'Stay',
+    type: 'danger',
+    onConfirm: () => {
+      socket.emit('leave', null, () => { save(null); location.reload(); });
+    }
+  });
 });
 
 // ---- search
@@ -57,31 +203,121 @@ function renderResults(q, names) {
   if (!q.trim()) return;
   if (q.trim().length < 2) { box.innerHTML = '<p class="empty tight">Type at least 2 characters.</p>'; return; }
   if (!names.length) { box.innerHTML = '<p class="empty tight">No online user matches that.</p>'; return; }
-  names.forEach((n) => { getConvo(n).online = true; box.appendChild(row(n, () => { open(n); $('q').value = ''; box.innerHTML = ''; })); });
+  names.forEach((n) => {
+    getConvo(n).online = true;
+    box.appendChild(row(n, () => {
+      if (removed.has(n)) { removed.delete(n); saveRemoved(); }
+      open(n); $('q').value = ''; box.innerHTML = '';
+    }, true));
+  });
 }
 
 // ---- conversation list
-function row(name, onClick) {
-  const b = document.createElement('button');
-  b.className = 'row' + (name === current ? ' active' : '');
+function row(name, onClick, isSearchResult = false) {
+  const b = document.createElement('div');
+  b.className = 'row' + (name === current ? ' active' : '') + (pinned.has(name) ? ' pinned' : '');
+  b.setAttribute('role', 'button');
+  b.setAttribute('tabindex', '0');
+
   const c = convos[name];
-  const dot = document.createElement('span'); dot.className = 'dot' + (c && c.online ? '' : ' off');
-  const n = document.createElement('span'); n.className = 'n'; n.textContent = '@' + name;
+  const dot = document.createElement('span');
+  dot.className = 'dot' + (c && c.online ? '' : ' off');
+
+  const n = document.createElement('span');
+  n.className = 'n';
+  n.textContent = '@' + name;
+
   b.append(dot, n);
-  if (c && c.typing) { const t = document.createElement('span'); t.className = 't'; t.textContent = 'typing…'; b.appendChild(t); }
-  if (c && c.unread) { const u = document.createElement('span'); u.className = 'badge'; u.textContent = c.unread; b.appendChild(u); }
+
+  if (pinned.has(name)) {
+    const pinBadge = document.createElement('span');
+    pinBadge.className = 'pin-badge';
+    pinBadge.title = 'Pinned conversation';
+    pinBadge.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M16 12V4H17V2H7V4H8V12L6 14V16H11V22L12 23L13 22V16H18V14L16 12Z"/></svg>';
+    b.appendChild(pinBadge);
+  }
+
+  if (c && c.typing) {
+    const t = document.createElement('span');
+    t.className = 't';
+    t.textContent = 'typing…';
+    b.appendChild(t);
+  }
+  if (c && c.unread) {
+    const u = document.createElement('span');
+    u.className = 'badge';
+    u.textContent = c.unread;
+    b.appendChild(u);
+  }
+
+  if (!isSearchResult) {
+    const actions = document.createElement('div');
+    actions.className = 'row-actions';
+
+    const pinBtn = document.createElement('button');
+    pinBtn.className = 'row-btn pin-btn' + (pinned.has(name) ? ' active' : '');
+    pinBtn.type = 'button';
+    pinBtn.title = pinned.has(name) ? 'Unpin chat' : 'Pin chat (max 3)';
+    pinBtn.setAttribute('aria-label', pinBtn.title);
+    pinBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M16 12V4H17V2H7V4H8V12L6 14V16H11V22L12 23L13 22V16H18V14L16 12Z"/></svg>';
+    pinBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePin(name);
+    });
+
+    const removeBtn = document.createElement('button');
+    removeBtn.className = 'row-btn remove-btn';
+    removeBtn.type = 'button';
+    removeBtn.title = 'Remove from conversations';
+    removeBtn.setAttribute('aria-label', 'Remove conversation');
+    removeBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
+    removeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeConvo(name);
+    });
+
+    actions.append(pinBtn, removeBtn);
+    b.appendChild(actions);
+  }
+
   b.addEventListener('click', onClick);
+  b.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onClick();
+    }
+  });
+
   return b;
 }
+
 function renderList() {
   const list = $('list'); list.innerHTML = '';
-  const names = Object.keys(convos);
-  if (!names.length) { list.innerHTML = '<p class="empty">Search a username above to start a chat.</p>'; return; }
+  let names = Object.keys(convos).filter((n) => !removed.has(n));
+  if (!names.length) {
+    list.innerHTML = '<p class="empty">Search a username above to start a chat.</p>';
+    return;
+  }
+  names.sort((a, b) => {
+    const aPin = pinned.has(a);
+    const bPin = pinned.has(b);
+    if (aPin && !bPin) return -1;
+    if (!aPin && bPin) return 1;
+    const aMsgs = convos[a]?.msgs;
+    const bMsgs = convos[b]?.msgs;
+    const aLast = aMsgs && aMsgs.length ? aMsgs[aMsgs.length - 1].ts : 0;
+    const bLast = bMsgs && bMsgs.length ? bMsgs[bMsgs.length - 1].ts : 0;
+    return bLast - aLast;
+  });
   names.forEach((n) => list.appendChild(row(n, () => open(n))));
 }
 
 // ---- chat view
 function open(name) {
+  if (removed.has(name)) {
+    removed.delete(name);
+    saveRemoved();
+  }
   const c = getConvo(name);
   current = name; c.unread = 0; cancelEdit();
   $('app').classList.add('chat');
@@ -99,8 +335,21 @@ function chatUI() {
 }
 $('back').addEventListener('click', () => { $('app').classList.remove('chat'); current = null; cancelEdit(); renderList(); });
 $('blockBtn').addEventListener('click', () => {
-  if (!current || !confirm('Block @' + current + '? You won’t get their messages.')) return;
-  socket.emit('block', current, () => { blocked.add(current); chatUI(); });
+  if (!current) return;
+  showConfirm({
+    title: 'Block User?',
+    message: 'Block @' + current + '? You won’t receive any messages from them.',
+    confirmText: 'Block',
+    cancelText: 'Cancel',
+    type: 'danger',
+    onConfirm: () => {
+      socket.emit('block', current, () => {
+        blocked.add(current);
+        chatUI();
+        showToast('Blocked @' + current);
+      });
+    }
+  });
 });
 $('unblockBtn').addEventListener('click', () => {
   socket.emit('unblock', current, () => { blocked.delete(current); chatUI(); $('text').focus(); });
@@ -220,6 +469,10 @@ document.addEventListener('visibilitychange', markSeen);
 
 // ---- live events
 socket.on('dm', (m) => {
+  if (removed.has(m.from)) {
+    removed.delete(m.from);
+    saveRemoved();
+  }
   addMsg(m.from, m);
   const c = convos[m.from]; c.online = true; c.typing = false;
   if (current === m.from) { renderMsgs(); chatUI(); markSeen(); }
