@@ -83,7 +83,8 @@
         <span class="msg-body">hey</span>
         <div class="meta">
           <button class="unsend" type="button" onclick="previewUnsend(this)">Unsend</button>
-          <span>22:56 ✓✓</span>
+          <span>22:56</span>
+          <span class="tick seen"><svg class="tick-svg" width="16" height="9" viewBox="0 0 17 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 5.2L4.2 8L10.5 1.8"/><path d="M5.8 5.2L8.5 8L14.8 1.8"/></svg></span>
         </div>
       </div>
       <div class="msg received">
@@ -91,10 +92,11 @@
         <div class="meta"><span>22:56</span></div>
       </div>
       <div class="msg mine sent">
-        <span class="msg-body">Ab har message ke sath Unsend option bhi add ho gaya hai! 🔥</span>
+        <span class="msg-body">Ab ticks bilkul WhatsApp jaise compact and seamless ban gaye hain! ✨</span>
         <div class="meta">
           <button class="unsend" type="button" onclick="previewUnsend(this)">Unsend</button>
-          <span>22:58 ✓✓</span>
+          <span>22:58</span>
+          <span class="tick seen"><svg class="tick-svg" width="16" height="9" viewBox="0 0 17 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 5.2L4.2 8L10.5 1.8"/><path d="M5.8 5.2L8.5 8L14.8 1.8"/></svg></span>
         </div>
       </div>
       <div class="msg received">
@@ -343,7 +345,7 @@
     const msgs = document.getElementById('msgs');
     const d = document.createElement('div');
     d.className = 'msg mine sent';
-    d.innerHTML = '<span class="msg-body">' + val.replace(/</g, '&lt;') + '</span><div class="meta"><button class="unsend" type="button" onclick="previewUnsend(this)">Unsend</button><span>' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' ✓</span></div>';
+    d.innerHTML = '<span class="msg-body">' + val.replace(/</g, '&lt;') + '</span><div class="meta"><button class="unsend" type="button" onclick="previewUnsend(this)">Unsend</button><span>' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '</span><span class="tick"><svg class="tick-svg" width="12" height="9" viewBox="0 0 12 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 5.2L4.2 8L10.5 1.8"/></svg></span></div>';
     msgs.appendChild(d);
     input.value = '';
     msgs.scrollTop = msgs.scrollHeight;

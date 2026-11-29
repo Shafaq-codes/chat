@@ -487,8 +487,12 @@ function bubble(m) {
   if (m.mine) {
     const k = document.createElement('span');
     k.className = 'tick' + (m.status === 'seen' ? ' seen' : '');
-    k.textContent = m.status === 'sent' ? '✓' : '✓✓';
     k.title = m.status === 'seen' ? 'Seen' : m.status === 'delivered' ? 'Delivered' : 'Sent';
+    if (m.status === 'sent') {
+      k.innerHTML = '<svg class="tick-svg" width="12" height="9" viewBox="0 0 12 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 5.2L4.2 8L10.5 1.8"/></svg>';
+    } else {
+      k.innerHTML = '<svg class="tick-svg" width="16" height="9" viewBox="0 0 17 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 5.2L4.2 8L10.5 1.8"/><path d="M5.8 5.2L8.5 8L14.8 1.8"/></svg>';
+    }
     meta.appendChild(k);
   }
   d.appendChild(meta);

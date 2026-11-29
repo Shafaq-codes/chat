@@ -378,7 +378,19 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; background:
 .meta .edit:hover, .meta .unsend:hover {
   opacity: 1;
 }
-.tick.seen { color: var(--seen); font-weight: 700; }
+.tick {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  line-height: 1;
+}
+.tick-svg {
+  display: inline-block;
+  vertical-align: -1px;
+}
+.tick.seen {
+  color: var(--seen);
+}
 .msg a { color: inherit; text-decoration: underline; }
 .sys { align-self: center; color: var(--mute); font-size: 13px; }
 .placeholder { margin: auto; color: var(--mute); text-align: center; padding: 24px; }
