@@ -118,7 +118,7 @@ function togglePin(name) {
 function removeConvo(name) {
   showConfirm({
     title: 'Remove Conversation?',
-    message: 'Remove @' + name + ' from your conversation list? (New messages from @' + name + ' will bring it back).',
+    message: 'Remove @' + name + ' from your chats?',
     confirmText: 'Remove',
     cancelText: 'Cancel',
     type: 'danger',
