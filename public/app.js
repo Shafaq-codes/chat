@@ -145,10 +145,37 @@ function removeConvo(name) {
   });
 }
 
+// ---- session splash controller
+function hideSplash() {
+  document.documentElement.classList.remove('has-session');
+  const splash = $('splash');
+  if (splash) {
+    splash.classList.add('fade-out');
+    setTimeout(() => {
+      splash.classList.add('hidden');
+      splash.classList.remove('fade-out');
+    }, 260);
+  }
+}
+
+// Initial check: if no saved session, dismiss splash immediately
+if (!saved()) {
+  hideSplash();
+} else {
+  const s = saved();
+  if (s && s.name) {
+    if ($('uname')) $('uname').value = s.name;
+    if ($('splashStatus')) $('splashStatus').textContent = 'Connecting as @' + s.name + '...';
+  }
+}
+
 // ---- join / rejoin
 function join(name, tok, onFail, captcha) {
   socket.emit('join', { name, token: tok || undefined, rejoin: !!tok, captcha: captcha || undefined }, (res) => {
-    if (!res.ok) return onFail(res.error);
+    if (!res.ok) {
+      hideSplash();
+      return onFail(res.error);
+    }
     me = res.username; token = res.token || tok; TTL = res.ttl || TTL; blocked = new Set(res.blocked);
     pinned = new Set(loadPinned());
     removed = new Set(loadRemoved());
@@ -157,6 +184,7 @@ function join(name, tok, onFail, captcha) {
     res.history.forEach((m) => addMsg(m.from === me ? m.to : m.from, m));
     res.online.forEach((n) => { convos[n].online = true; });
     $('meName').textContent = '@' + me;
+    hideSplash();
     $('login').classList.add('hidden');
     $('app').classList.remove('hidden');
     renderList();
@@ -175,10 +203,33 @@ $('loginForm').addEventListener('submit', (e) => {
   if (!tok && siteKey && !captchaToken) { $('loginErr').textContent = 'Please complete the verification below first.'; return; }
   join(name, tok, (err) => { $('loginErr').textContent = err; resetCaptcha(); }, captchaToken);
 });
-socket.on('kicked', (d) => { save(null); if (d && d.reason) alert(d.reason); location.reload(); });
+socket.on('kicked', (d) => {
+  save(null);
+  document.documentElement.classList.remove('has-session');
+  if (d && d.reason) alert(d.reason);
+  location.reload();
+});
 socket.on('connect', () => {
-  if (me) join(me, token, () => { save(null); location.reload(); });
-  else { const s = saved(); if (s) join(s.name, s.token, (err) => { save(null); $('loginErr').textContent = '@' + s.name + ': ' + err + ' Pick a new username to continue.'; }); }
+  if (me) {
+    join(me, token, () => {
+      save(null);
+      document.documentElement.classList.remove('has-session');
+      location.reload();
+    });
+  } else {
+    const s = saved();
+    if (s) {
+      if ($('splashStatus')) $('splashStatus').textContent = 'Connecting as @' + s.name + '...';
+      join(s.name, s.token, (err) => {
+        save(null);
+        hideSplash();
+        $('login').classList.remove('hidden');
+        $('loginErr').textContent = '@' + s.name + ': ' + err + ' Pick a new username to continue.';
+      });
+    } else {
+      hideSplash();
+    }
+  }
 });
 $('leave').addEventListener('click', () => {
   showConfirm({
@@ -188,7 +239,11 @@ $('leave').addEventListener('click', () => {
     cancelText: 'Stay',
     type: 'danger',
     onConfirm: () => {
-      socket.emit('leave', null, () => { save(null); location.reload(); });
+      socket.emit('leave', null, () => {
+        save(null);
+        document.documentElement.classList.remove('has-session');
+        location.reload();
+      });
     }
   });
 });

@@ -8,8 +8,31 @@
 <link rel="shortcut icon" href="/favicon.ico">
 <link rel="apple-touch-icon" href="/favicon.png">
 <link rel="stylesheet" href="/style.css">
+<script>
+  try {
+    const s = JSON.parse(localStorage.getItem('gc_session') || 'null');
+    if (s && s.name && s.token) {
+      document.documentElement.classList.add('has-session');
+    }
+  } catch (e) {}
+</script>
 </head>
 <body>
+
+<div id="splash" class="splash hidden">
+  <div class="splash-card">
+    <div class="splash-logo">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+      </svg>
+    </div>
+    <div class="splash-title">QuickChat</div>
+    <div class="splash-status">
+      <div class="splash-spinner"></div>
+      <span id="splashStatus">Restoring chat session...</span>
+    </div>
+  </div>
+</div>
 
 <section id="login">
   <form id="loginForm" autocomplete="off">

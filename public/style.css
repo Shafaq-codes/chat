@@ -26,6 +26,90 @@ button, input { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 .hidden { display: none !important; }
 
+/* Session Restore / Splash Screen (eliminates login flash on refresh) */
+html.has-session #login {
+  display: none !important;
+}
+html.has-session #splash {
+  display: flex !important;
+}
+
+.splash {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #f8fafc;
+  z-index: 9999;
+  transition: opacity 0.25s ease, visibility 0.25s ease;
+}
+.splash.fade-out {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.splash-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 32px 36px;
+  background: #ffffff;
+  border-radius: 18px;
+  border: 1px solid #cfd8e0;
+  box-shadow: 0 12px 30px -6px rgba(15, 118, 110, 0.12), 0 4px 6px -2px rgba(0, 0, 0, 0.04);
+  text-align: center;
+  min-width: 270px;
+  animation: splashIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes splashIn {
+  from { transform: scale(0.95); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+.splash-logo {
+  width: 60px;
+  height: 60px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, var(--teal), var(--indigo));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  box-shadow: 0 8px 22px -4px rgba(15, 118, 110, 0.38);
+  animation: splashPulse 2s infinite ease-in-out;
+}
+@keyframes splashPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); box-shadow: 0 12px 26px -4px rgba(79, 107, 237, 0.45); }
+}
+.splash-title {
+  font-size: 22px;
+  font-weight: 700;
+  color: #1f2937;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+.splash-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--mute);
+  font-size: 14px;
+  font-weight: 500;
+}
+.splash-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(15, 118, 110, 0.2);
+  border-top-color: var(--teal);
+  border-radius: 50%;
+  animation: splashSpin 0.75s linear infinite;
+}
+@keyframes splashSpin {
+  to { transform: rotate(360deg); }
+}
+
 /* Login Screen */
 #login { min-height: 100%; display: grid; place-items: center; padding: 24px; background: #f8fafc; }
 #login form { width: 100%; max-width: 380px; background: #fff; padding: 32px; border-radius: 14px; border: 1px solid #cfd8e0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
