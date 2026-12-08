@@ -170,8 +170,8 @@ if (!saved()) {
 }
 
 // ---- join / rejoin
-function join(name, tok, onFail, captcha) {
-  socket.emit('join', { name, token: tok || undefined, rejoin: !!tok, captcha: captcha || undefined }, (res) => {
+function join(name, tok, onFail) {
+  socket.emit('join', { name, token: tok || undefined, rejoin: !!tok }, (res) => {
     if (!res.ok) {
       hideSplash();
       return onFail(res.error);
@@ -199,9 +199,8 @@ $('loginForm').addEventListener('submit', (e) => {
   e.preventDefault();
   const name = $('uname').value.trim().toLowerCase(), s = saved();
   if (!name) { $('loginErr').textContent = 'Please enter a username.'; $('uname').focus(); return; }
-  const tok = s && s.name === name ? s.token : null;   // returning with a saved session needs no CAPTCHA
-  if (!tok && siteKey && !captchaToken) { $('loginErr').textContent = 'Please complete the verification below first.'; return; }
-  join(name, tok, (err) => { $('loginErr').textContent = err; resetCaptcha(); }, captchaToken);
+  const tok = s && s.name === name ? s.token : null;
+  join(name, tok, (err) => { $('loginErr').textContent = err; });
 });
 socket.on('kicked', (d) => {
   save(null);
@@ -694,50 +693,6 @@ setInterval(() => {
   }
   if (changed && current) { if (editing && !findMsg(editing)) cancelEdit(); renderMsgs(); }
 }, 15000);
-
-// ---- Google reCAPTCHA v2 (only when the server has it switched on)
-let siteKey = '', widgetId = null, captchaToken = '';
-function resetCaptcha() {
-  captchaToken = '';
-  if (widgetId !== null && window.grecaptcha && window.grecaptcha.reset) {
-    try { window.grecaptcha.reset(widgetId); } catch (e) {}
-  }
-}
-function renderCaptcha() {
-  if (!siteKey || widgetId !== null) return;
-  const el = $('captcha');
-  if (!el) return;
-  if (!window.grecaptcha || !window.grecaptcha.render) { setTimeout(renderCaptcha, 200); return; }
-  try {
-    widgetId = window.grecaptcha.render('captcha', {
-      sitekey: siteKey,
-      callback: (t) => { captchaToken = t; $('loginErr').textContent = ''; },
-      'expired-callback': () => { captchaToken = ''; },
-      'error-callback': () => {
-        captchaToken = '';
-        $('loginErr').textContent = 'Verification error. Please refresh the page.';
-      },
-    });
-  } catch (e) {
-    console.error('Failed to render reCAPTCHA:', e);
-  }
-}
-window.onloadRecaptchaCallback = renderCaptcha;
-
-fetch('/config.json').then((r) => r.json()).then((c) => {
-  siteKey = c.recaptchaSiteKey || '';
-  if (!siteKey) return;
-  if (window.grecaptcha && window.grecaptcha.render) {
-    renderCaptcha();
-  } else {
-    const s = document.createElement('script');
-    s.src = 'https://www.google.com/recaptcha/api.js?onload=onloadRecaptchaCallback&render=explicit';
-    s.async = true;
-    s.defer = true;
-    document.head.appendChild(s);
-    setTimeout(renderCaptcha, 500);
-  }
-}).catch(() => {});
 
 // ---- random username (e.g. swift_tiger_42). Every word is 7 letters or fewer, so a name is never longer than 18 characters.
 const ADJECTIVES = ['swift', 'calm', 'brave', 'bright', 'clever', 'cosmic', 'cool', 'eager', 'fancy', 'gentle', 'happy', 'jolly', 'keen', 'lucky', 'mighty',

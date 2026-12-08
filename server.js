@@ -27,16 +27,8 @@ const store = createStore(process.env.MONGODB_URI, TTL);
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'samad';
 const ADMIN_TOKEN_SECRET = process.env.ADMIN_TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
 
-// Google reCAPTCHA v2
-const RECAPTCHA_SITE_KEY = process.env.RECAPTCHA_SITE_KEY || '';
-const RECAPTCHA_SECRET = process.env.RECAPTCHA_SECRET || '';
-const RECAPTCHA_VERIFY_URL = process.env.RECAPTCHA_VERIFY_URL || 'https://www.google.com/recaptcha/api/siteverify';
-if (!!RECAPTCHA_SITE_KEY !== !!RECAPTCHA_SECRET) { console.error('Set both RECAPTCHA_SITE_KEY and RECAPTCHA_SECRET, or neither.'); process.exit(1); }
-const CAPTCHA_ON = !!(RECAPTCHA_SITE_KEY && RECAPTCHA_SECRET);
-const RECAPTCHA_SCRIPT = CAPTCHA_ON ? ' https://www.google.com https://www.gstatic.com' : '';
-const RECAPTCHA_CONNECT = CAPTCHA_ON ? ' https://www.google.com' : '';
-const RECAPTCHA_IMG = CAPTCHA_ON ? ' https://www.google.com https://www.gstatic.com' : '';
-const RECAPTCHA_FRAME = CAPTCHA_ON ? 'frame-src https://www.google.com https://recaptcha.google.com; child-src https://www.google.com https://recaptcha.google.com; ' : '';
+// CAPTCHA disabled
+const CAPTCHA_ON = false;
 
 const NAME = /^[a-z0-9][a-z0-9_]{1,18}[a-z0-9]$/;
 const RESERVED = new Set(['admin', 'administrator', 'root', 'system', 'support', 'moderator', 'staff', 'help',
@@ -51,9 +43,8 @@ if (TRUST_PROXY) app.set('trust proxy', PROXY_HOPS);
 app.use((req, res, next) => {
   if (FORCE_HTTPS && !req.secure) return res.redirect(301, 'https://' + req.headers.host + req.originalUrl);
   res.set({
-    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'" + RECAPTCHA_SCRIPT + "; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:" + RECAPTCHA_IMG + "; " +
-      "connect-src 'self' ws: wss:" + RECAPTCHA_CONNECT + "; " + RECAPTCHA_FRAME +
-      "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; " +
+      "connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
@@ -263,7 +254,7 @@ app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore', ind
 app.get('/health', (req, res) => res.status(200).send('OK'));
 app.get('/ping', (req, res) => res.status(200).send('pong'));
 
-app.get('/config.json', (req, res) => res.json({ recaptchaSiteKey: CAPTCHA_ON ? RECAPTCHA_SITE_KEY : '' }));
+app.get('/config.json', (req, res) => res.json({ recaptchaSiteKey: '' }));
 
 const server = http.createServer(app);
 const io = new Server(server, {
@@ -573,8 +564,7 @@ process.on('unhandledRejection', (e) => console.error('unhandled:', e && e.messa
     for (const m of data.msgs) if (m.ts + TTL > now) indexMsg({ id: m.id, from: m.from, to: m.to, text: m.text, ts: m.ts, edited: !!m.edited, status: m.status, hidden: !!m.hidden });
     for (const n of data.retired) retired.add(n);
     server.listen(PORT, () => {
-      console.log('Chat running on http://localhost:' + PORT + ' | storage: ' + store.kind + ' | captcha: ' + (CAPTCHA_ON ? 'on' : 'OFF'));
-      if (!CAPTCHA_ON) console.warn('WARNING: CAPTCHA is off. Set RECAPTCHA_SITE_KEY and RECAPTCHA_SECRET before a public launch.');
+      console.log('Chat running on http://localhost:' + PORT + ' | storage: ' + store.kind + ' | captcha: off');
 
       // Keep Render free tier awake by pinging external public URL every 10 minutes
       const PING_TARGET = process.env.PING_TARGET || process.env.RENDER_EXTERNAL_URL || (process.env.RENDER ? 'https://chat.shafaq.me' : null);
