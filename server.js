@@ -447,7 +447,7 @@ io.on('connection', (socket) => {
   on('search', (q, cb) => {
     if (!me) return cb({ ok: false, results: [] });
     if (!searchLimit(me)) return cb({ ok: false, results: [], error: 'Searching too fast.' });
-    const term = clean(q);
+    const term = clean(q).replace(/^@+/, '');
     if (term.length < 2) return cb({ ok: true, results: [] });
     const mine = users.get(me);
     const results = [];
