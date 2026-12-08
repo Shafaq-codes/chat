@@ -26,13 +26,16 @@ const store = createStore(process.env.MONGODB_URI, TTL);
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'samad';
 const ADMIN_TOKEN_SECRET = process.env.ADMIN_TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
 
-// Cloudflare Turnstile CAPTCHA
-const TURNSTILE_SITE_KEY = process.env.TURNSTILE_SITE_KEY || '';
-const TURNSTILE_SECRET = process.env.TURNSTILE_SECRET || '';
-const TURNSTILE_VERIFY_URL = process.env.TURNSTILE_VERIFY_URL || 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
-if (!!TURNSTILE_SITE_KEY !== !!TURNSTILE_SECRET) { console.error('Set both TURNSTILE_SITE_KEY and TURNSTILE_SECRET, or neither.'); process.exit(1); }
-const CAPTCHA_ON = !!(TURNSTILE_SITE_KEY && TURNSTILE_SECRET);
-const CF = CAPTCHA_ON ? ' https://challenges.cloudflare.com' : '';
+// Google reCAPTCHA v2
+const RECAPTCHA_SITE_KEY = process.env.RECAPTCHA_SITE_KEY || '';
+const RECAPTCHA_SECRET = process.env.RECAPTCHA_SECRET || '';
+const RECAPTCHA_VERIFY_URL = process.env.RECAPTCHA_VERIFY_URL || 'https://www.google.com/recaptcha/api/siteverify';
+if (!!RECAPTCHA_SITE_KEY !== !!RECAPTCHA_SECRET) { console.error('Set both RECAPTCHA_SITE_KEY and RECAPTCHA_SECRET, or neither.'); process.exit(1); }
+const CAPTCHA_ON = !!(RECAPTCHA_SITE_KEY && RECAPTCHA_SECRET);
+const RECAPTCHA_SCRIPT = CAPTCHA_ON ? ' https://www.google.com https://www.gstatic.com' : '';
+const RECAPTCHA_CONNECT = CAPTCHA_ON ? ' https://www.google.com' : '';
+const RECAPTCHA_IMG = CAPTCHA_ON ? ' https://www.google.com https://www.gstatic.com' : '';
+const RECAPTCHA_FRAME = CAPTCHA_ON ? 'frame-src https://www.google.com https://recaptcha.google.com; child-src https://www.google.com https://recaptcha.google.com; ' : '';
 
 const NAME = /^[a-z0-9][a-z0-9_]{1,18}[a-z0-9]$/;
 const RESERVED = new Set(['admin', 'administrator', 'root', 'system', 'support', 'moderator', 'staff', 'help',
@@ -47,8 +50,8 @@ if (TRUST_PROXY) app.set('trust proxy', PROXY_HOPS);
 app.use((req, res, next) => {
   if (FORCE_HTTPS && !req.secure) return res.redirect(301, 'https://' + req.headers.host + req.originalUrl);
   res.set({
-    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'" + CF + "; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; " +
-      "connect-src 'self' ws: wss:" + CF + "; " + (CAPTCHA_ON ? "frame-src https://challenges.cloudflare.com; child-src https://challenges.cloudflare.com; " : "") +
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'" + RECAPTCHA_SCRIPT + "; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:" + RECAPTCHA_IMG + "; " +
+      "connect-src 'self' ws: wss:" + RECAPTCHA_CONNECT + "; " + RECAPTCHA_FRAME +
       "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
@@ -259,7 +262,7 @@ app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore', ind
 app.get('/health', (req, res) => res.status(200).send('OK'));
 app.get('/ping', (req, res) => res.status(200).send('pong'));
 
-app.get('/config.json', (req, res) => res.json({ turnstileSiteKey: CAPTCHA_ON ? TURNSTILE_SITE_KEY : '' }));
+app.get('/config.json', (req, res) => res.json({ recaptchaSiteKey: CAPTCHA_ON ? RECAPTCHA_SITE_KEY : '' }));
 
 const server = http.createServer(app);
 const io = new Server(server, {
@@ -350,17 +353,17 @@ async function verifyCaptcha(token, ip) {
   if (!token) return false;
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 6000);
   try {
-    const body = new URLSearchParams({ secret: TURNSTILE_SECRET, response: token });
+    const body = new URLSearchParams({ secret: RECAPTCHA_SECRET, response: token });
     if (ip && !ip.startsWith('10.') && !ip.startsWith('192.168.') && !ip.startsWith('172.') && !ip.startsWith('127.') && ip !== '::1') {
       body.set('remoteip', ip);
     }
-    const r = await fetch(TURNSTILE_VERIFY_URL, { method: 'POST', body, signal: ctl.signal });
+    const r = await fetch(RECAPTCHA_VERIFY_URL, { method: 'POST', body, signal: ctl.signal });
     const d = await r.json();
     if (!d.success) {
-      console.error('Turnstile verification error from Cloudflare:', d);
+      console.error('Google reCAPTCHA verification error:', d);
       await store.saveAdminLog({
         type: 'CAPTCHA_FAILED',
-        detail: `Cloudflare rejected: ${JSON.stringify(d['error-codes'] || d)}`,
+        detail: `Google reCAPTCHA rejected: ${JSON.stringify(d['error-codes'] || d)}`,
         ip
       });
     }
@@ -369,7 +372,7 @@ async function verifyCaptcha(token, ip) {
     console.error('captcha check failed:', e.message);
     await store.saveAdminLog({
       type: 'CAPTCHA_ERROR',
-      detail: `Turnstile exception: ${e.message}`,
+      detail: `reCAPTCHA exception: ${e.message}`,
       ip
     });
     return false;
@@ -570,7 +573,7 @@ process.on('unhandledRejection', (e) => console.error('unhandled:', e && e.messa
     for (const n of data.retired) retired.add(n);
     server.listen(PORT, () => {
       console.log('Chat running on http://localhost:' + PORT + ' | storage: ' + store.kind + ' | captcha: ' + (CAPTCHA_ON ? 'on' : 'OFF'));
-      if (!CAPTCHA_ON) console.warn('WARNING: CAPTCHA is off. Set TURNSTILE_SITE_KEY and TURNSTILE_SECRET before a public launch.');
+      if (!CAPTCHA_ON) console.warn('WARNING: CAPTCHA is off. Set RECAPTCHA_SITE_KEY and RECAPTCHA_SECRET before a public launch.');
 
       // Keep Render free tier awake by pinging external public URL every 10 minutes
       const PING_TARGET = process.env.PING_TARGET || process.env.RENDER_EXTERNAL_URL || (process.env.RENDER ? 'https://chat.shafaq.me' : null);

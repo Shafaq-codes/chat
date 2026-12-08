@@ -695,48 +695,45 @@ setInterval(() => {
   if (changed && current) { if (editing && !findMsg(editing)) cancelEdit(); renderMsgs(); }
 }, 15000);
 
-// ---- Cloudflare Turnstile CAPTCHA (only when the server has it switched on)
+// ---- Google reCAPTCHA v2 (only when the server has it switched on)
 let siteKey = '', widgetId = null, captchaToken = '';
 function resetCaptcha() {
   captchaToken = '';
-  if (widgetId !== null && window.turnstile) {
-    try { window.turnstile.reset(widgetId); } catch (e) {}
+  if (widgetId !== null && window.grecaptcha && window.grecaptcha.reset) {
+    try { window.grecaptcha.reset(widgetId); } catch (e) {}
   }
 }
 function renderCaptcha() {
   if (!siteKey || widgetId !== null) return;
   const el = $('captcha');
   if (!el) return;
-  if (!window.turnstile) { setTimeout(renderCaptcha, 200); return; }
+  if (!window.grecaptcha || !window.grecaptcha.render) { setTimeout(renderCaptcha, 200); return; }
   try {
-    widgetId = window.turnstile.render('#captcha', {
+    widgetId = window.grecaptcha.render('captcha', {
       sitekey: siteKey,
-      action: 'join',
       callback: (t) => { captchaToken = t; $('loginErr').textContent = ''; },
       'expired-callback': () => { captchaToken = ''; },
-      'error-callback': (err) => {
+      'error-callback': () => {
         captchaToken = '';
-        console.warn('Turnstile error:', err);
         $('loginErr').textContent = 'Verification error. Please refresh the page.';
       },
     });
   } catch (e) {
-    console.error('Failed to render turnstile:', e);
+    console.error('Failed to render reCAPTCHA:', e);
   }
 }
-window.onloadTurnstileCallback = renderCaptcha;
+window.onloadRecaptchaCallback = renderCaptcha;
 
 fetch('/config.json').then((r) => r.json()).then((c) => {
-  siteKey = c.turnstileSiteKey || '';
+  siteKey = c.recaptchaSiteKey || '';
   if (!siteKey) return;
-  if (window.turnstile) {
+  if (window.grecaptcha && window.grecaptcha.render) {
     renderCaptcha();
   } else {
     const s = document.createElement('script');
-    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onloadTurnstileCallback';
+    s.src = 'https://www.google.com/recaptcha/api.js?onload=onloadRecaptchaCallback&render=explicit';
     s.async = true;
     s.defer = true;
-    s.onload = renderCaptcha;
     document.head.appendChild(s);
     setTimeout(renderCaptcha, 500);
   }
