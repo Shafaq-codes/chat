@@ -418,7 +418,7 @@ io.on('connection', (socket) => {
       if (users.size >= MAX_USERS) return cb({ ok: false, error: 'The server is full. Try again later.' });
       if (CAPTCHA_ON) {
         joining = true;
-        const human = await verifyCaptcha(str(p.captcha, 2048), ip);
+        const human = await verifyCaptcha(str(p.captcha, 8192), ip);
         joining = false;
         if (!human) return cb({ ok: false, error: 'Verification failed. Please try again.' });
         if (me || retired.has(name) || users.has(name)) return cb({ ok: false, error: 'That username is taken. Try another.' });
