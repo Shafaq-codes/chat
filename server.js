@@ -389,13 +389,29 @@ async function fetchMediaInlinePart(media) {
   }
 }
 
+function cleanAIReplyText(text) {
+  return String(text || '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\$([^$\n]+)\$/g, '$1')
+    .replace(/\\times/g, '×')
+    .replace(/\\div/g, '÷')
+    .replace(/\\approx/g, '≈')
+    .replace(/\\neq/g, '≠')
+    .replace(/\\leq/g, '≤')
+    .replace(/\\geq/g, '≥')
+    .trim()
+    .slice(0, 1950);
+}
+
 async function generateAIReply(userName, userText, media) {
   const history = msgsOf(userName)
     .filter((m) => (m.from === AI_ID || m.to === AI_ID) && visibleTo(m, userName) && (m.text || m.media))
     .sort((a, b) => a.ts - b.ts)
     .slice(-10);
 
-  const systemPrompt = 'You are Chat AI, a friendly, concise, and helpful AI assistant pinned at the top of the chat app. You can see images, listen to voice notes, and read PDFs sent by the user. Reply clearly in the user\'s language (English, Hindi, or Hinglish if they use Hinglish). Keep responses concise and well-formatted.';
+  const systemPrompt = 'You are Chat AI, a friendly, concise, and helpful AI assistant pinned at the top of the chat app. You can see images, listen to voice notes, and read PDFs sent by the user. Reply clearly in the user\'s language (English, Hindi, or Hinglish if they use Hinglish). IMPORTANT: Write in clean plain text only — do NOT use Markdown formatting (no **, *, ##, or backticks) and do NOT use LaTeX (no $...$ or \\times). Use clean Unicode symbols like ×, ÷, •, and neat line breaks.';
   const promptText = userText || (media ? `Please check this ${media.type} (${media.name || 'attachment'}).` : 'Hi');
 
   if (GEMINI_API_KEY) {
@@ -434,7 +450,7 @@ async function generateAIReply(userName, userText, media) {
       });
       const d = await r.json();
       const reply = d?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (reply) return reply.trim().slice(0, 1950);
+      if (reply) return cleanAIReplyText(reply);
       console.error('Gemini error:', JSON.stringify(d));
     } catch (e) {
       console.error('Gemini exception:', e.message);
@@ -457,7 +473,7 @@ async function generateAIReply(userName, userText, media) {
       });
       const d = await r.json();
       const reply = d?.choices?.[0]?.message?.content;
-      if (reply) return reply.trim().slice(0, 1950);
+      if (reply) return cleanAIReplyText(reply);
       console.error('Groq error:', JSON.stringify(d));
     } catch (e) {
       console.error('Groq exception:', e.message);
