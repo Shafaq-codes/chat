@@ -480,7 +480,7 @@ function open(name) {
     saveRemoved();
   }
   const c = getConvo(name);
-  current = name; c.unread = 0; cancelEdit(); exitSelectMode();
+  current = name; c.unread = 0; cancelEdit(); exitSelectMode(); clearPendingMedia();
   $('app').classList.add('chat');
   chatUI(); renderList(); renderMsgs(); markSeen();
   if (!blocked.has(name)) $('text').focus();
@@ -495,7 +495,7 @@ function chatUI() {
   $('blockedBar').classList.toggle('hidden', !isBlocked);
   $('blockedTxt').textContent = 'You blocked @' + current + '. They can’t reach you.';
 }
-$('back').addEventListener('click', () => { $('app').classList.remove('chat'); current = null; cancelEdit(); exitSelectMode(); renderList(); });
+$('back').addEventListener('click', () => { $('app').classList.remove('chat'); current = null; cancelEdit(); exitSelectMode(); clearPendingMedia(); renderList(); });
 $('blockBtn').addEventListener('click', () => {
   if (!current) return;
   showConfirm({
@@ -846,10 +846,11 @@ $('cancelEdit').addEventListener('click', cancelEdit);
 $('send').addEventListener('submit', (e) => {
   e.preventDefault();
   const text = $('text').value.trim();
-  if (!text || !current) return;
-  const to = current;
-  sendTyping(false);
+  if (!current) return;
   if (editing) {
+    if (!text) return;
+    const to = current;
+    sendTyping(false);
     const id = editing;
     socket.emit('edit', { id, text }, (res) => {
       if (!res.ok) { getConvo(to).msgs.push({ sys: true, text: res.error }); }
@@ -859,6 +860,16 @@ $('send').addEventListener('submit', (e) => {
     cancelEdit();
     return;
   }
+  if (pendingMedia) {
+    const file = pendingMedia;
+    clearPendingMedia();
+    sendTyping(false);
+    uploadAndSendMedia(file);
+    return;
+  }
+  if (!text) return;
+  const to = current;
+  sendTyping(false);
   socket.emit('dm', { to, text }, (res) => {
     if (!res.ok) { getConvo(to).msgs.push({ sys: true, text: res.error }); }
     else addMsg(to, res.msg);
@@ -868,7 +879,70 @@ $('send').addEventListener('submit', (e) => {
 });
 
 // ---- Media Sharing & Voice Notes (Cloudinary)
-let mediaUploading = false;
+let mediaUploading = false, pendingMedia = null, pendingPreviewUrl = null;
+function clearPendingMedia() {
+  pendingMedia = null;
+  if (pendingPreviewUrl) {
+    URL.revokeObjectURL(pendingPreviewUrl);
+    pendingPreviewUrl = null;
+  }
+  if ($('mediaPreviewBar')) $('mediaPreviewBar').classList.add('hidden');
+  if ($('mediaPreviewThumb')) $('mediaPreviewThumb').innerHTML = '';
+}
+
+function stageMedia(file) {
+  if (!current || mediaUploading) return;
+  if (file.size > 25 * 1024 * 1024) {
+    showToast('File too large. Maximum size is 25 MB.', 'warning');
+    return;
+  }
+  clearPendingMedia();
+  pendingMedia = file;
+  const thumb = $('mediaPreviewThumb');
+  thumb.innerHTML = '';
+  if (file.type.startsWith('image/')) {
+    pendingPreviewUrl = URL.createObjectURL(file);
+    const img = document.createElement('img');
+    img.src = pendingPreviewUrl;
+    img.alt = 'Preview';
+    thumb.appendChild(img);
+  } else if (file.type.startsWith('video/')) {
+    pendingPreviewUrl = URL.createObjectURL(file);
+    const vid = document.createElement('video');
+    vid.src = pendingPreviewUrl;
+    vid.muted = true;
+    thumb.appendChild(vid);
+  } else if (file.type.startsWith('audio/')) {
+    thumb.textContent = '🎵';
+  } else {
+    thumb.textContent = '📎';
+  }
+  $('mediaPreviewName').textContent = file.name || 'Pasted image';
+  $('mediaPreviewSize').textContent = formatBytes(file.size) + ' · Ready to send';
+  $('mediaPreviewBar').classList.remove('hidden');
+  $('text').focus();
+}
+
+$('clearMediaBtn').addEventListener('click', clearPendingMedia);
+
+document.addEventListener('paste', (e) => {
+  if (!current || blocked.has(current) || editing || mediaUploading) return;
+  const items = e.clipboardData && e.clipboardData.items;
+  if (!items) return;
+  for (const item of items) {
+    if (item.kind === 'file' && item.type.startsWith('image/')) {
+      const file = item.getAsFile();
+      if (file) {
+        e.preventDefault();
+        const ext = (file.type.split('/')[1] || 'png').split(';')[0];
+        const named = new File([file], `screenshot_${Date.now()}.${ext}`, { type: file.type });
+        stageMedia(named);
+        showToast('Screenshot pasted! Press Send to share.');
+        break;
+      }
+    }
+  }
+});
 async function uploadAndSendMedia(file, forceType, duration) {
   if (!current || mediaUploading) return;
   if (file.size > 25 * 1024 * 1024) {
@@ -962,7 +1036,7 @@ $('attachBtn').addEventListener('click', () => {
 });
 $('mediaInput').addEventListener('change', (e) => {
   const file = e.target.files && e.target.files[0];
-  if (file) uploadAndSendMedia(file);
+  if (file) stageMedia(file);
 });
 
 // ---- Voice Message Recorder

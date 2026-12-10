@@ -86,6 +86,14 @@
       <button class="btn rec-send" id="sendRec" type="button">Send Voice</button>
     </div>
     <div class="bar hidden upload-bar" id="uploadBar"><span id="uploadTxt">Uploading media…</span></div>
+    <div class="bar hidden preview-bar" id="mediaPreviewBar">
+      <div id="mediaPreviewThumb" class="preview-thumb"></div>
+      <div class="preview-meta">
+        <b id="mediaPreviewName"></b>
+        <small id="mediaPreviewSize"></small>
+      </div>
+      <button class="ghost" id="clearMediaBtn" type="button" title="Remove attachment">✕</button>
+    </div>
     <div class="emoji-picker hidden" id="emojiPicker">
       <div class="emoji-header">
         <span class="emoji-title">Emojis</span>
