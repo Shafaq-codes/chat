@@ -30,6 +30,12 @@ const ADMIN_TOKEN_SECRET = process.env.ADMIN_TOKEN_SECRET || crypto.randomBytes(
 // CAPTCHA disabled
 const CAPTCHA_ON = false;
 
+// Cloudinary Media Sharing (Photos, Videos, Voice Notes, Files)
+const CLOUDINARY_CLOUD_NAME = (process.env.CLOUDINARY_CLOUD_NAME || '').trim();
+const CLOUDINARY_API_KEY = (process.env.CLOUDINARY_API_KEY || '').trim();
+const CLOUDINARY_API_SECRET = (process.env.CLOUDINARY_API_SECRET || '').trim();
+const MEDIA_ON = !!(CLOUDINARY_CLOUD_NAME && CLOUDINARY_API_KEY && CLOUDINARY_API_SECRET);
+
 const NAME = /^[a-z0-9][a-z0-9_]{1,18}[a-z0-9]$/;
 const RESERVED = new Set(['admin', 'administrator', 'root', 'system', 'support', 'moderator', 'staff', 'help',
   'official', 'security', 'guest', 'null', 'undefined', 'constructor', 'prototype', 'anonymous']);
@@ -43,11 +49,11 @@ if (TRUST_PROXY) app.set('trust proxy', PROXY_HOPS);
 app.use((req, res, next) => {
   if (FORCE_HTTPS && !req.secure) return res.redirect(301, 'https://' + req.headers.host + req.originalUrl);
   res.set({
-    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; " +
-      "connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https://res.cloudinary.com; media-src 'self' blob: https://res.cloudinary.com; " +
+      "connect-src 'self' ws: wss: https://api.cloudinary.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
-    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Permissions-Policy': 'camera=(), microphone=(self), geolocation=()',
     'Cross-Origin-Opener-Policy': 'same-origin',
     'Cache-Control': 'no-store',
   });
@@ -254,7 +260,21 @@ app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'ignore', ind
 app.get('/health', (req, res) => res.status(200).send('OK'));
 app.get('/ping', (req, res) => res.status(200).send('pong'));
 
-app.get('/config.json', (req, res) => res.json({ recaptchaSiteKey: '' }));
+app.get('/config.json', (req, res) => res.json({ recaptchaSiteKey: '', mediaEnabled: MEDIA_ON }));
+
+app.post('/api/upload-sign', (req, res) => {
+  if (!MEDIA_ON) return res.status(503).json({ ok: false, error: 'Media sharing is not configured on the server yet.' });
+  const { name, token } = req.body || {};
+  const cleanName = clean(name);
+  const rec = users.get(cleanName);
+  if (!rec || !tokenOk(rec, token)) return res.status(401).json({ ok: false, error: 'Invalid session.' });
+  if (!msgLimit(cleanName)) return res.status(429).json({ ok: false, error: 'Slow down a little.' });
+  const timestamp = Math.floor(Date.now() / 1000);
+  const folder = 'quickchat';
+  const toSign = `folder=${folder}&timestamp=${timestamp}${CLOUDINARY_API_SECRET}`;
+  const signature = crypto.createHash('sha1').update(toSign).digest('hex');
+  res.json({ ok: true, cloudName: CLOUDINARY_CLOUD_NAME, apiKey: CLOUDINARY_API_KEY, timestamp, signature, folder });
+});
 
 const server = http.createServer(app);
 const io = new Server(server, {
@@ -286,7 +306,7 @@ const hash = (t) => crypto.createHash('sha256').update(t).digest();
 const tokenOk = (rec, t) => typeof t === 'string' && t.length >= 16 && t.length <= 128 && crypto.timingSafeEqual(hash(t), rec.tokenHash);
 const isOnline = (u) => !!(u && u.socks.size);
 const emitTo = (name, ev, data) => io.to('u:' + name).emit(ev, data);
-const view = (m) => ({ id: m.id, from: m.from, to: m.to, text: m.text, ts: m.ts, edited: m.edited, status: m.status });
+const view = (m) => ({ id: m.id, from: m.from, to: m.to, text: m.text, media: m.media || undefined, ts: m.ts, edited: m.edited, status: m.status });
 const alive = (m) => m.ts + TTL > Date.now();
 const idsOf = (name) => inbox.get(name) || new Set();
 const msgsOf = (name) => [...idsOf(name)].map((id) => msgs.get(id)).filter((m) => m && alive(m));
@@ -300,7 +320,17 @@ function indexMsg(m) {
 function addMsg(m) { indexMsg(m); store.saveMsg(m); }
 const touch = (m) => store.saveMsg(m);
 
+function deleteCloudinaryAsset(media) {
+  if (!MEDIA_ON || !media || !media.publicId) return;
+  const rType = ['image', 'video', 'raw'].includes(media.resourceType) ? media.resourceType : 'image';
+  const timestamp = Math.floor(Date.now() / 1000);
+  const sig = crypto.createHash('sha1').update(`public_id=${media.publicId}&timestamp=${timestamp}${CLOUDINARY_API_SECRET}`).digest('hex');
+  const body = new URLSearchParams({ public_id: media.publicId, api_key: CLOUDINARY_API_KEY, timestamp: String(timestamp), signature: sig });
+  fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/${rType}/destroy`, { method: 'POST', body }).catch(() => {});
+}
+
 function delMsg(m) {
+  if (m.media) deleteCloudinaryAsset(m.media);
   store.deleteMsg(m.id); msgs.delete(m.id); bump(sentCount, m.from, -1);
   for (const n of [m.from, m.to]) inbox.get(n) && inbox.get(n).delete(m.id);
 }
@@ -449,12 +479,32 @@ io.on('connection', (socket) => {
     cb({ ok: true, results });
   });
 
+function sanitizeMedia(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const url = str(raw.url, 500).trim();
+  const prefix = CLOUDINARY_CLOUD_NAME ? `https://res.cloudinary.com/${CLOUDINARY_CLOUD_NAME}/` : 'https://res.cloudinary.com/';
+  if (!url.startsWith(prefix)) return null;
+  const type = ['image', 'video', 'audio', 'file'].includes(raw.type) ? raw.type : 'file';
+  const resourceType = ['image', 'video', 'raw'].includes(raw.resourceType) ? raw.resourceType : 'auto';
+  return {
+    url,
+    type,
+    name: str(raw.name, 120).trim() || 'file',
+    size: typeof raw.size === 'number' && raw.size > 0 ? Math.min(raw.size, 100 * 1024 * 1024) : 0,
+    duration: typeof raw.duration === 'number' && raw.duration >= 0 ? Math.min(raw.duration, 3600) : undefined,
+    publicId: str(raw.publicId, 200).trim() || undefined,
+    resourceType,
+  };
+}
+
   on('dm', (p, cb) => {
     if (!me) return cb({ ok: false, error: 'Pick a username first.' });
     p = p && typeof p === 'object' ? p : {};
     const to = clean(p.to), text = str(p.text, 1000).trim();
+    const media = p.media ? sanitizeMedia(p.media) : null;
+    if (p.media && !media) return cb({ ok: false, error: 'Invalid media attachment.' });
     const self = users.get(me), target = users.get(to);
-    if (!text) return cb({ ok: false, error: 'Message is empty.' });
+    if (!text && !media) return cb({ ok: false, error: 'Message is empty.' });
     if (!target || to === me) return cb({ ok: false, error: 'That user doesn’t exist or has left.' });
     if (self.blocked.has(to)) return cb({ ok: false, error: 'Unblock this user to send messages.' });
     if (!msgLimit(me)) return cb({ ok: false, error: 'Slow down a little.' });
@@ -464,10 +514,11 @@ io.on('connection', (socket) => {
     }
     if ((sentCount.get(me) || 0) >= MAX_PER_USER || msgs.size >= MAX_MESSAGES) return cb({ ok: false, error: 'Message limit reached. Older messages expire after 24 hours.' });
     const now = Date.now();
-    const m = { id: now.toString(36) + (seq++).toString(36) + crypto.randomBytes(3).toString('hex'), from: me, to, text, ts: now,
+    const m = { id: now.toString(36) + (seq++).toString(36) + crypto.randomBytes(3).toString('hex'), from: me, to, text, media: media || undefined, ts: now,
                 edited: false, status: 'sent', hidden: target.blocked.has(me) };
     addMsg(m);
-    store.saveAdminLog({ type: 'MESSAGE', detail: `@${me} → @${to}: ${text.slice(0, 35)}`, from: me, to });
+    const logPreview = media ? `[${media.type}] ${text}`.trim() : text;
+    store.saveAdminLog({ type: 'MESSAGE', detail: `@${me} → @${to}: ${logPreview.slice(0, 35)}`, from: me, to });
 
     if (!m.hidden && isOnline(target)) { m.status = 'delivered'; touch(m); emitTo(to, 'dm', view(m)); }
     cb({ ok: true, msg: view(m) });
@@ -561,7 +612,7 @@ process.on('unhandledRejection', (e) => console.error('unhandled:', e && e.messa
     for (const u of data.users) {
       users.set(u.id, { tokenHash: Buffer.from(u.tokenHash, 'hex'), socks: new Set(), blocked: new Set(u.blocked || []), ip: '', talked: new Set() });
     }
-    for (const m of data.msgs) if (m.ts + TTL > now) indexMsg({ id: m.id, from: m.from, to: m.to, text: m.text, ts: m.ts, edited: !!m.edited, status: m.status, hidden: !!m.hidden });
+    for (const m of data.msgs) if (m.ts + TTL > now) indexMsg({ id: m.id, from: m.from, to: m.to, text: m.text, media: m.media || undefined, ts: m.ts, edited: !!m.edited, status: m.status, hidden: !!m.hidden });
     for (const n of data.retired) retired.add(n);
     server.listen(PORT, () => {
       console.log('Chat running on http://localhost:' + PORT + ' | storage: ' + store.kind + ' | captcha: off');

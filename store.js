@@ -49,7 +49,7 @@ function mongoStore(uri, TTL) {
     saveRetired: guard((name) => col('retired').replaceOne({ _id: name }, { _id: name }, { upsert: true })),
     deleteRetired: guard((name) => col('retired').deleteOne({ _id: name })),
     saveMsg: guard((m) => col('msgs').replaceOne({ _id: m.id }, {
-      _id: m.id, from: m.from, to: m.to, text: m.text, ts: m.ts, edited: m.edited, status: m.status, hidden: m.hidden,
+      _id: m.id, from: m.from, to: m.to, text: m.text, media: m.media || null, ts: m.ts, edited: m.edited, status: m.status, hidden: m.hidden,
       expiresAt: new Date(m.ts + TTL),
     }, { upsert: true })),
     deleteMsg: guard((id) => col('msgs').deleteOne({ _id: id })),

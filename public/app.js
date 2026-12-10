@@ -193,7 +193,7 @@ function join(name, tok, onFail) {
 }
 function getConvo(n) { return convos[n] || (convos[n] = { msgs: [], unread: 0, online: null, typing: false }); }
 function addMsg(peer, m) {
-  getConvo(peer).msgs.push({ id: m.id, mine: m.from === me, text: m.text, ts: m.ts, edited: m.edited, status: m.status });
+  getConvo(peer).msgs.push({ id: m.id, mine: m.from === me, text: m.text || '', media: m.media || null, ts: m.ts, edited: m.edited, status: m.status });
 }
 $('loginForm').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -515,20 +515,98 @@ function linkify(el, text) {
     el.appendChild(a);
   });
 }
+function formatBytes(bytes) {
+  if (!bytes) return '';
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+function openLightbox(url) {
+  let lb = $('lightboxOverlay');
+  if (!lb) {
+    lb = document.createElement('div');
+    lb.id = 'lightboxOverlay';
+    lb.className = 'lightbox-overlay';
+    document.body.appendChild(lb);
+  }
+  lb.innerHTML = '<button class="lightbox-close" aria-label="Close">×</button><img src="" alt="Preview">';
+  lb.querySelector('img').src = url;
+  const close = () => lb.classList.remove('open');
+  lb.querySelector('.lightbox-close').onclick = close;
+  lb.onclick = (e) => { if (e.target === lb) close(); };
+  requestAnimationFrame(() => lb.classList.add('open'));
+}
 function bubble(m) {
   const d = document.createElement('div');
-  d.className = 'msg' + (m.mine ? ' mine' : '');
-  const body = document.createElement('span');
-  body.className = 'msg-body';
-  linkify(body, m.text);
-  d.appendChild(body);
+  d.className = 'msg' + (m.mine ? ' mine' : '') + (m.media ? ' has-media' : '');
+  if (m.media) {
+    const mediaBox = document.createElement('div');
+    mediaBox.className = 'msg-media';
+    if (m.media.type === 'image') {
+      const img = document.createElement('img');
+      img.className = 'msg-img';
+      img.src = m.media.url;
+      img.alt = m.media.name || 'Image';
+      img.loading = 'lazy';
+      img.addEventListener('click', () => openLightbox(m.media.url));
+      mediaBox.appendChild(img);
+    } else if (m.media.type === 'video') {
+      const vid = document.createElement('video');
+      vid.className = 'msg-video';
+      vid.src = m.media.url;
+      vid.controls = true;
+      vid.playsInline = true;
+      vid.preload = 'metadata';
+      mediaBox.appendChild(vid);
+    } else if (m.media.type === 'audio') {
+      const wrap = document.createElement('div');
+      wrap.className = 'msg-audio-wrap';
+      const badge = document.createElement('span');
+      badge.className = 'voice-badge';
+      badge.textContent = '🎤 Voice' + (m.media.duration ? ' (' + Math.floor(m.media.duration / 60) + ':' + String(m.media.duration % 60).padStart(2, '0') + ')' : '');
+      const aud = document.createElement('audio');
+      aud.className = 'msg-audio';
+      aud.src = m.media.url;
+      aud.controls = true;
+      aud.preload = 'metadata';
+      wrap.append(badge, aud);
+      mediaBox.appendChild(wrap);
+    } else {
+      const a = document.createElement('a');
+      a.className = 'msg-file';
+      a.href = m.media.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      const icon = document.createElement('span');
+      icon.className = 'file-icon';
+      icon.textContent = '📎';
+      const info = document.createElement('span');
+      info.className = 'file-info';
+      const nm = document.createElement('b');
+      nm.textContent = m.media.name || 'Attachment';
+      const sz = document.createElement('small');
+      sz.textContent = formatBytes(m.media.size);
+      info.append(nm, sz);
+      a.append(icon, info);
+      mediaBox.appendChild(a);
+    }
+    d.appendChild(mediaBox);
+  }
+  if (m.text) {
+    const body = document.createElement('span');
+    body.className = 'msg-body';
+    linkify(body, m.text);
+    d.appendChild(body);
+  }
   const meta = document.createElement('div');
   meta.className = 'meta';
   if (m.mine) {
-    const ed = document.createElement('button'); ed.className = 'edit'; ed.type = 'button'; ed.textContent = 'Edit';
-    ed.setAttribute('aria-label', 'Edit this message');
-    ed.addEventListener('click', () => startEdit(m));
-    meta.appendChild(ed);
+    if (m.text) {
+      const ed = document.createElement('button'); ed.className = 'edit'; ed.type = 'button'; ed.textContent = 'Edit';
+      ed.setAttribute('aria-label', 'Edit this message');
+      ed.addEventListener('click', () => startEdit(m));
+      meta.appendChild(ed);
+    }
 
     const un = document.createElement('button'); un.className = 'unsend'; un.type = 'button'; un.textContent = 'Unsend';
     un.setAttribute('aria-label', 'Unsend this message');
@@ -591,6 +669,192 @@ $('send').addEventListener('submit', (e) => {
     if (current === to) renderMsgs();
   });
   $('text').value = '';
+});
+
+// ---- Media Sharing & Voice Notes (Cloudinary)
+let mediaUploading = false;
+async function uploadAndSendMedia(file, forceType, duration) {
+  if (!current || mediaUploading) return;
+  if (file.size > 25 * 1024 * 1024) {
+    showToast('File too large. Maximum size is 25 MB.', 'warning');
+    return;
+  }
+  const to = current;
+  const caption = $('text').value.trim();
+  mediaUploading = true;
+  $('uploadBar').classList.remove('hidden');
+  $('uploadTxt').textContent = 'Preparing upload…';
+
+  try {
+    const signRes = await fetch('/api/upload-sign', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: me, token })
+    });
+    const signData = await signRes.json();
+    if (!signData.ok) {
+      showToast(signData.error || 'Media upload unavailable.', 'warning');
+      return;
+    }
+
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('api_key', signData.apiKey);
+    fd.append('timestamp', String(signData.timestamp));
+    fd.append('signature', signData.signature);
+    fd.append('folder', signData.folder);
+
+    const cloudRes = await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `https://api.cloudinary.com/v1_1/${signData.cloudName}/auto/upload`);
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable) {
+          const pct = Math.round((ev.loaded / ev.total) * 100);
+          $('uploadTxt').textContent = `Uploading… ${pct}%`;
+        }
+      };
+      xhr.onload = () => {
+        try {
+          const j = JSON.parse(xhr.responseText);
+          if (xhr.status >= 200 && xhr.status < 300 && j.secure_url) resolve(j);
+          else reject(new Error((j.error && j.error.message) || 'Upload failed'));
+        } catch (err) { reject(err); }
+      };
+      xhr.onerror = () => reject(new Error('Network error during upload'));
+      xhr.send(fd);
+    });
+
+    let detectedType = forceType;
+    if (!detectedType) {
+      if (file.type.startsWith('image/')) detectedType = 'image';
+      else if (file.type.startsWith('video/')) detectedType = 'video';
+      else if (file.type.startsWith('audio/')) detectedType = 'audio';
+      else detectedType = 'file';
+    }
+
+    const mediaObj = {
+      url: cloudRes.secure_url,
+      type: detectedType,
+      name: file.name || (detectedType === 'audio' ? 'Voice Note' : 'file'),
+      size: file.size,
+      duration: typeof duration === 'number' ? duration : undefined,
+      publicId: cloudRes.public_id,
+      resourceType: cloudRes.resource_type || 'auto'
+    };
+
+    socket.emit('dm', { to, text: caption, media: mediaObj }, (res) => {
+      if (!res.ok) {
+        getConvo(to).msgs.push({ sys: true, text: res.error });
+      } else {
+        addMsg(to, res.msg);
+        if (caption) $('text').value = '';
+      }
+      if (current === to) renderMsgs();
+    });
+  } catch (err) {
+    showToast(err.message || 'Could not upload media.', 'warning');
+  } finally {
+    mediaUploading = false;
+    $('uploadBar').classList.add('hidden');
+  }
+}
+
+$('attachBtn').addEventListener('click', () => {
+  if (!current || mediaUploading) return;
+  $('mediaInput').value = '';
+  $('mediaInput').click();
+});
+$('mediaInput').addEventListener('change', (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (file) uploadAndSendMedia(file);
+});
+
+// ---- Voice Message Recorder
+let mediaRecorder = null, recChunks = [], recStream = null, recTimerInt = null, recSeconds = 0, recAction = null;
+function stopRecordingCleanup() {
+  clearInterval(recTimerInt);
+  if (recStream) {
+    recStream.getTracks().forEach((t) => t.stop());
+    recStream = null;
+  }
+  mediaRecorder = null;
+  $('recordBar').classList.add('hidden');
+  $('micBtn').classList.remove('recording');
+}
+
+$('micBtn').addEventListener('click', async () => {
+  if (!current || mediaUploading) return;
+  if (mediaRecorder && mediaRecorder.state === 'recording') {
+    recAction = 'send';
+    mediaRecorder.stop();
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+    showToast('Voice recording is not supported in this browser.', 'warning');
+    return;
+  }
+  try {
+    recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+          ? 'audio/mp4'
+          : '';
+    mediaRecorder = mimeType ? new MediaRecorder(recStream, { mimeType }) : new MediaRecorder(recStream);
+    recChunks = [];
+    recSeconds = 0;
+    recAction = null;
+    $('recTimer').textContent = '0:00';
+    $('recordBar').classList.remove('hidden');
+    $('micBtn').classList.add('recording');
+
+    recTimerInt = setInterval(() => {
+      recSeconds++;
+      $('recTimer').textContent = Math.floor(recSeconds / 60) + ':' + String(recSeconds % 60).padStart(2, '0');
+      if (recSeconds >= 180 && mediaRecorder && mediaRecorder.state === 'recording') {
+        recAction = 'send';
+        mediaRecorder.stop();
+      }
+    }, 1000);
+
+    mediaRecorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) recChunks.push(ev.data);
+    };
+    mediaRecorder.onstop = () => {
+      const action = recAction;
+      const dur = recSeconds;
+      const type = (mediaRecorder && mediaRecorder.mimeType) || 'audio/webm';
+      const chunks = recChunks.slice();
+      stopRecordingCleanup();
+      if (action === 'send' && chunks.length) {
+        const ext = type.includes('mp4') ? 'm4a' : 'webm';
+        const blob = new Blob(chunks, { type });
+        const file = new File([blob], `voice_${Date.now()}.${ext}`, { type });
+        uploadAndSendMedia(file, 'audio', dur);
+      }
+    };
+    mediaRecorder.start(250);
+  } catch (err) {
+    stopRecordingCleanup();
+    showToast('Microphone permission denied or unavailable.', 'warning');
+  }
+});
+
+$('cancelRec').addEventListener('click', () => {
+  if (mediaRecorder && mediaRecorder.state === 'recording') {
+    recAction = 'cancel';
+    mediaRecorder.stop();
+  } else {
+    stopRecordingCleanup();
+  }
+});
+$('sendRec').addEventListener('click', () => {
+  if (mediaRecorder && mediaRecorder.state === 'recording') {
+    recAction = 'send';
+    mediaRecorder.stop();
+  }
 });
 
 function unsendMsg(m) {
