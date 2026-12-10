@@ -459,7 +459,7 @@ function open(name) {
     saveRemoved();
   }
   const c = getConvo(name);
-  current = name; c.unread = 0; cancelEdit();
+  current = name; c.unread = 0; cancelEdit(); exitSelectMode();
   $('app').classList.add('chat');
   chatUI(); renderList(); renderMsgs(); markSeen();
   if (!blocked.has(name)) $('text').focus();
@@ -473,7 +473,7 @@ function chatUI() {
   $('blockedBar').classList.toggle('hidden', !isBlocked);
   $('blockedTxt').textContent = 'You blocked @' + current + '. They can’t reach you.';
 }
-$('back').addEventListener('click', () => { $('app').classList.remove('chat'); current = null; cancelEdit(); renderList(); });
+$('back').addEventListener('click', () => { $('app').classList.remove('chat'); current = null; cancelEdit(); exitSelectMode(); renderList(); });
 $('blockBtn').addEventListener('click', () => {
   if (!current) return;
   showConfirm({
@@ -600,19 +600,6 @@ function bubble(m) {
   }
   const meta = document.createElement('div');
   meta.className = 'meta';
-  if (m.mine) {
-    if (m.text) {
-      const ed = document.createElement('button'); ed.className = 'edit'; ed.type = 'button'; ed.textContent = 'Edit';
-      ed.setAttribute('aria-label', 'Edit this message');
-      ed.addEventListener('click', () => startEdit(m));
-      meta.appendChild(ed);
-    }
-
-    const un = document.createElement('button'); un.className = 'unsend'; un.type = 'button'; un.textContent = 'Unsend';
-    un.setAttribute('aria-label', 'Unsend this message');
-    un.addEventListener('click', () => unsendMsg(m));
-    meta.appendChild(un);
-  }
   if (m.edited) { const e = document.createElement('span'); e.textContent = 'edited'; meta.appendChild(e); }
   const t = document.createElement('span');
   t.textContent = new Date(m.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -629,15 +616,195 @@ function bubble(m) {
     meta.appendChild(k);
   }
   d.appendChild(meta);
+  d.addEventListener('click', (e) => {
+    if (selectMode) {
+      e.stopPropagation();
+      toggleSelectMsg(m.id);
+      return;
+    }
+    if (e.target.closest('a, img, video, audio, button')) return;
+    e.stopPropagation();
+    openMsgMenu(m, e.clientX, e.clientY);
+  });
   return d;
 }
+
+// ---- message action menu & multi-select
+let selectMode = false;
+const selectedIds = new Set();
+
+function closeMsgMenu() {
+  const menu = $('msgMenu');
+  if (menu) menu.classList.add('hidden');
+}
+
+function openMsgMenu(m, x, y) {
+  const menu = $('msgMenu');
+  if (!menu) return;
+  menu.innerHTML = '';
+
+  const addItem = (label, iconSvg, cls, onClick) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'msg-menu-item' + (cls ? ' ' + cls : '');
+    btn.innerHTML = iconSvg + '<span>' + label + '</span>';
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeMsgMenu();
+      onClick();
+    });
+    menu.appendChild(btn);
+  };
+
+  if (m.mine && m.text) {
+    addItem(
+      'Edit',
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>',
+      '',
+      () => startEdit(m)
+    );
+  }
+  if (m.mine) {
+    addItem(
+      'Unsend',
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"></polyline><path d="M20 20v-7a4 4 0 0 0-4-4H4"></path></svg>',
+      'danger',
+      () => unsendMsg(m)
+    );
+  }
+  addItem(
+    'Select',
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>',
+    '',
+    () => enterSelectMode(m.id)
+  );
+
+  menu.classList.remove('hidden');
+  const rect = menu.getBoundingClientRect();
+  const left = Math.min(Math.max(10, x), window.innerWidth - rect.width - 10);
+  const top = Math.min(Math.max(10, y), window.innerHeight - rect.height - 10);
+  menu.style.left = left + 'px';
+  menu.style.top = top + 'px';
+}
+
+document.addEventListener('click', closeMsgMenu);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeMsgMenu();
+    if (selectMode) exitSelectMode();
+  }
+});
+
+function updateSelectBar() {
+  const c = convos[current];
+  const selectable = c ? c.msgs.filter((m) => !m.sys) : [];
+  $('selectCount').textContent = selectedIds.size + ' selected';
+  $('deleteSelectedBtn').disabled = selectedIds.size === 0;
+  $('selectAllBtn').textContent = selectable.length && selectedIds.size === selectable.length ? 'Deselect All' : 'Select All';
+}
+
+function enterSelectMode(initialId) {
+  selectMode = true;
+  selectedIds.clear();
+  if (initialId) selectedIds.add(initialId);
+  $('selectBar').classList.remove('hidden');
+  updateSelectBar();
+  renderMsgs();
+}
+
+function exitSelectMode() {
+  if (!selectMode && !selectedIds.size) return;
+  selectMode = false;
+  selectedIds.clear();
+  if ($('selectBar')) $('selectBar').classList.add('hidden');
+  if (current) renderMsgs();
+}
+
+function toggleSelectMsg(id) {
+  if (selectedIds.has(id)) selectedIds.delete(id);
+  else selectedIds.add(id);
+  updateSelectBar();
+  renderMsgs();
+}
+
+$('cancelSelectBtn').addEventListener('click', exitSelectMode);
+$('selectAllBtn').addEventListener('click', () => {
+  const c = convos[current];
+  if (!c) return;
+  const selectable = c.msgs.filter((m) => !m.sys);
+  if (selectable.length && selectedIds.size === selectable.length) {
+    selectedIds.clear();
+  } else {
+    selectable.forEach((m) => selectedIds.add(m.id));
+  }
+  updateSelectBar();
+  renderMsgs();
+});
+
+$('deleteSelectedBtn').addEventListener('click', () => {
+  if (!selectedIds.size || !current) return;
+  const ids = [...selectedIds];
+  const count = ids.length;
+  showConfirm({
+    title: 'Delete ' + count + ' Message' + (count > 1 ? 's' : '') + '?',
+    message: 'Delete ' + count + ' selected message' + (count > 1 ? 's' : '') + ' from your chat? This only removes them from your side.',
+    confirmText: 'Delete',
+    cancelText: 'Cancel',
+    type: 'danger',
+    onConfirm: () => {
+      socket.emit('delete_for_me', { ids }, (res) => {
+        if (!res || !res.ok) {
+          showToast((res && res.error) || 'Could not delete messages.', 'warning');
+          return;
+        }
+        const delSet = new Set(res.deletedIds || ids);
+        const c = convos[current];
+        if (c) c.msgs = c.msgs.filter((m) => !delSet.has(m.id));
+        exitSelectMode();
+        renderList();
+        showToast('Deleted ' + delSet.size + ' message' + (delSet.size > 1 ? 's' : ''));
+      });
+    }
+  });
+});
+
 function renderMsgs() {
-  const box = $('msgs'); box.innerHTML = '';
+  const box = $('msgs');
+  const prevScroll = box.scrollTop;
+  const wasAtBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  box.innerHTML = '';
   const c = convos[current];
   if (!c) return;
   if (!c.msgs.length) { const p = document.createElement('p'); p.className = 'placeholder'; p.textContent = 'Say hi to @' + current + '.'; box.appendChild(p); }
-  c.msgs.forEach((m) => box.appendChild(m.sys ? sysLine(m.text) : bubble(m)));
-  box.scrollTop = box.scrollHeight;
+  c.msgs.forEach((m) => {
+    if (m.sys) { box.appendChild(sysLine(m.text)); return; }
+    const b = bubble(m);
+    if (!selectMode) {
+      box.appendChild(b);
+    } else {
+      const wrap = document.createElement('div');
+      wrap.className = 'msg-row-wrap' + (m.mine ? ' mine' : '') + (selectedIds.has(m.id) ? ' selected' : '');
+      const chk = document.createElement('button');
+      chk.type = 'button';
+      chk.className = 'msg-check';
+      chk.setAttribute('aria-label', 'Select message');
+      if (selectedIds.has(m.id)) {
+        chk.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+      }
+      chk.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleSelectMsg(m.id);
+      });
+      if (m.mine) {
+        wrap.append(b, chk);
+      } else {
+        wrap.append(chk, b);
+      }
+      box.appendChild(wrap);
+    }
+  });
+  if (selectMode && !wasAtBottom) box.scrollTop = prevScroll;
+  else box.scrollTop = box.scrollHeight;
 }
 function sysLine(text) { const p = document.createElement('div'); p.className = 'sys'; p.textContent = text; return p; }
 function findMsg(id) { for (const c of Object.values(convos)) { const m = c.msgs.find((x) => x.id === id); if (m) return m; } }

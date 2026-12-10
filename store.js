@@ -50,6 +50,7 @@ function mongoStore(uri, TTL) {
     deleteRetired: guard((name) => col('retired').deleteOne({ _id: name })),
     saveMsg: guard((m) => col('msgs').replaceOne({ _id: m.id }, {
       _id: m.id, from: m.from, to: m.to, text: m.text, media: m.media || null, ts: m.ts, edited: m.edited, status: m.status, hidden: m.hidden,
+      deletedFor: m.deletedFor ? [...m.deletedFor] : [],
       expiresAt: new Date(m.ts + TTL),
     }, { upsert: true })),
     deleteMsg: guard((id) => col('msgs').deleteOne({ _id: id })),

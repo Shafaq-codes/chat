@@ -310,7 +310,7 @@ const view = (m) => ({ id: m.id, from: m.from, to: m.to, text: m.text, media: m.
 const alive = (m) => m.ts + TTL > Date.now();
 const idsOf = (name) => inbox.get(name) || new Set();
 const msgsOf = (name) => [...idsOf(name)].map((id) => msgs.get(id)).filter((m) => m && alive(m));
-const visibleTo = (m, name) => m.from === name || (m.to === name && !m.hidden);
+const visibleTo = (m, name) => !(m.deletedFor && m.deletedFor.has(name)) && (m.from === name || (m.to === name && !m.hidden));
 const bump = (map, k, d) => { const v = (map.get(k) || 0) + d; v > 0 ? map.set(k, v) : map.delete(k); return v; };
 
 function indexMsg(m) {
@@ -558,6 +558,26 @@ function sanitizeMedia(raw) {
     cb({ ok: true });
   });
 
+  on('delete_for_me', (p, cb) => {
+    if (!me) return cb({ ok: false, error: 'Pick a username first.' });
+    const ids = p && Array.isArray(p.ids) ? p.ids.slice(0, 1000) : [];
+    const deletedIds = [];
+    for (const rawId of ids) {
+      const m = msgs.get(str(rawId, 64));
+      if (!m || !alive(m)) continue;
+      if (m.from !== me && m.to !== me) continue;
+      if (!m.deletedFor) m.deletedFor = new Set();
+      m.deletedFor.add(me);
+      deletedIds.push(m.id);
+      if (m.deletedFor.has(m.from) && m.deletedFor.has(m.to)) {
+        delMsg(m);
+      } else {
+        touch(m);
+      }
+    }
+    cb({ ok: true, deletedIds });
+  });
+
   on('typing', (p) => {
     if (!me || !p || typeof p !== 'object') return;
     const to = clean(p.to), target = users.get(to);
@@ -612,7 +632,7 @@ process.on('unhandledRejection', (e) => console.error('unhandled:', e && e.messa
     for (const u of data.users) {
       users.set(u.id, { tokenHash: Buffer.from(u.tokenHash, 'hex'), socks: new Set(), blocked: new Set(u.blocked || []), ip: '', talked: new Set() });
     }
-    for (const m of data.msgs) if (m.ts + TTL > now) indexMsg({ id: m.id, from: m.from, to: m.to, text: m.text, media: m.media || undefined, ts: m.ts, edited: !!m.edited, status: m.status, hidden: !!m.hidden });
+    for (const m of data.msgs) if (m.ts + TTL > now) indexMsg({ id: m.id, from: m.from, to: m.to, text: m.text, media: m.media || undefined, ts: m.ts, edited: !!m.edited, status: m.status, hidden: !!m.hidden, deletedFor: new Set(Array.isArray(m.deletedFor) ? m.deletedFor : []) });
     for (const n of data.retired) retired.add(n);
     server.listen(PORT, () => {
       console.log('Chat running on http://localhost:' + PORT + ' | storage: ' + store.kind + ' | captcha: off');

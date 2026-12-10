@@ -70,7 +70,14 @@
       <button class="ghost hidden" id="blockBtn">Block</button>
     </div>
     <div class="note">Chats will be deleted from both sides after 24 hours.</div>
+    <div class="bar hidden select-bar" id="selectBar">
+      <span id="selectCount">0 selected</span>
+      <button class="ghost" id="selectAllBtn" type="button">Select All</button>
+      <button class="btn select-del-btn" id="deleteSelectedBtn" type="button">Delete</button>
+      <button class="ghost" id="cancelSelectBtn" type="button">Cancel</button>
+    </div>
     <div id="msgs"><p class="placeholder">Pick a conversation or search for someone who’s online.</p></div>
+    <div id="msgMenu" class="msg-menu hidden" role="menu"></div>
     <div class="bar hidden" id="editBar"><span>Editing message</span><button class="ghost" id="cancelEdit" type="button">Cancel</button></div>
     <div class="bar hidden" id="blockedBar"><span id="blockedTxt"></span><button class="ghost" id="unblockBtn" type="button">Unblock</button></div>
     <div class="bar hidden record-bar" id="recordBar">
