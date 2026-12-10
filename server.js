@@ -367,24 +367,63 @@ const getIp = (socket) => {
   return socket.handshake.address;
 };
 
+async function fetchMediaInlinePart(media) {
+  if (!media || !media.url || !media.url.startsWith('https://res.cloudinary.com/')) return null;
+  if (media.size && media.size > 10 * 1024 * 1024) return null;
+  if (!['image', 'audio', 'video', 'file'].includes(media.type)) return null;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const res = await fetch(media.url, { signal: ctl.signal });
+    if (!res.ok) return null;
+    const ct = (res.headers.get('content-type') || '').split(';')[0].trim();
+    const supported = ct.startsWith('image/') || ct.startsWith('audio/') || ct.startsWith('video/') || ct === 'application/pdf' || ct.startsWith('text/');
+    if (!supported) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > 10 * 1024 * 1024) return null;
+    return { inlineData: { mimeType: ct, data: buf.toString('base64') } };
+  } catch (e) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function generateAIReply(userName, userText, media) {
   const history = msgsOf(userName)
-    .filter((m) => (m.from === AI_ID || m.to === AI_ID) && visibleTo(m, userName) && m.text)
+    .filter((m) => (m.from === AI_ID || m.to === AI_ID) && visibleTo(m, userName) && (m.text || m.media))
     .sort((a, b) => a.ts - b.ts)
     .slice(-10);
 
-  const systemPrompt = 'You are Chat AI, a friendly, concise, and helpful AI assistant pinned at the top of the chat app. Reply clearly in the user\'s language (English, Hindi, or Hinglish if they use Hinglish). Keep responses concise and well-formatted.';
-  const promptText = userText || (media ? `[User sent a ${media.type}: ${media.name}]` : 'Hi');
+  const systemPrompt = 'You are Chat AI, a friendly, concise, and helpful AI assistant pinned at the top of the chat app. You can see images, listen to voice notes, and read PDFs sent by the user. Reply clearly in the user\'s language (English, Hindi, or Hinglish if they use Hinglish). Keep responses concise and well-formatted.';
+  const promptText = userText || (media ? `Please check this ${media.type} (${media.name || 'attachment'}).` : 'Hi');
 
   if (GEMINI_API_KEY) {
     try {
-      const contents = history.map((m) => ({
-        role: m.from === AI_ID ? 'model' : 'user',
-        parts: [{ text: m.text }]
-      }));
-      if (!contents.length || contents[contents.length - 1].parts[0].text !== promptText) {
-        contents.push({ role: 'user', parts: [{ text: promptText }] });
+      const contents = [];
+      for (let i = 0; i < history.length; i++) {
+        const m = history[i];
+        const parts = [];
+        // Attach inline media for recent user messages (last 3 messages) so follow-ups like "solve this" work
+        if (m.media && i >= history.length - 3) {
+          const inlinePart = await fetchMediaInlinePart(m.media);
+          if (inlinePart) parts.push(inlinePart);
+        }
+        if (m.text) parts.push({ text: m.text });
+        else if (m.media && !parts.length) parts.push({ text: `[Sent a ${m.media.type}: ${m.media.name || 'file'}]` });
+        else if (m.media) parts.push({ text: `Please analyze this ${m.media.type}.` });
+        if (parts.length) contents.push({ role: m.from === AI_ID ? 'model' : 'user', parts });
       }
+      if (!history.length || (history[history.length - 1].from === AI_ID)) {
+        const parts = [];
+        if (media) {
+          const inlinePart = await fetchMediaInlinePart(media);
+          if (inlinePart) parts.push(inlinePart);
+        }
+        parts.push({ text: promptText });
+        contents.push({ role: 'user', parts });
+      }
+
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -395,7 +434,7 @@ async function generateAIReply(userName, userText, media) {
       });
       const d = await r.json();
       const reply = d?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (reply) return reply.trim().slice(0, 1800);
+      if (reply) return reply.trim().slice(0, 1950);
       console.error('Gemini error:', JSON.stringify(d));
     } catch (e) {
       console.error('Gemini exception:', e.message);
@@ -406,7 +445,7 @@ async function generateAIReply(userName, userText, media) {
     try {
       const messages = [{ role: 'system', content: systemPrompt }];
       for (const m of history) {
-        messages.push({ role: m.from === AI_ID ? 'assistant' : 'user', content: m.text });
+        if (m.text) messages.push({ role: m.from === AI_ID ? 'assistant' : 'user', content: m.text });
       }
       if (!history.length || history[history.length - 1].text !== promptText) {
         messages.push({ role: 'user', content: promptText });
@@ -418,7 +457,7 @@ async function generateAIReply(userName, userText, media) {
       });
       const d = await r.json();
       const reply = d?.choices?.[0]?.message?.content;
-      if (reply) return reply.trim().slice(0, 1800);
+      if (reply) return reply.trim().slice(0, 1950);
       console.error('Groq error:', JSON.stringify(d));
     } catch (e) {
       console.error('Groq exception:', e.message);
