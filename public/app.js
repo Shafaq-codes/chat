@@ -365,10 +365,10 @@ function row(name, onClick, isSearchResult = false) {
   if (isAI) {
     const av = document.createElement('span');
     av.className = 'ai-avatar';
-    av.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>';
+    av.innerHTML = '<img src="/favicon.png" alt="Chat AI">';
     const n = document.createElement('span');
     n.className = 'n';
-    n.textContent = 'QuickChat AI';
+    n.textContent = 'Chat AI';
     const pill = document.createElement('span');
     pill.className = 'ai-pill';
     pill.textContent = 'AI';
@@ -488,7 +488,7 @@ function open(name) {
 function chatUI() {
   const isAI = current === 'ai';
   const c = convos[current], isBlocked = !isAI && blocked.has(current);
-  $('title').textContent = isAI ? 'QuickChat AI ✨' : '@' + current;
+  $('title').textContent = isAI ? 'Chat AI' : '@' + current;
   $('sub').textContent = c.typing ? 'typing…' : isAI ? 'AI Assistant · Always online' : isBlocked ? 'blocked' : c.online ? 'online' : c.online === false ? 'offline' : '';
   $('blockBtn').classList.toggle('hidden', isAI || isBlocked);
   $('send').classList.toggle('hidden', isBlocked);
@@ -801,7 +801,7 @@ function renderMsgs() {
     const p = document.createElement('p');
     p.className = 'placeholder';
     p.textContent = current === 'ai'
-      ? 'Ask QuickChat AI anything — ideas, coding, translations, or quick answers! ✨'
+      ? 'Ask Chat AI anything — ideas, coding, translations, or quick answers! ✨'
       : 'Say hi to @' + current + '.';
     box.appendChild(p);
   }

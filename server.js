@@ -373,7 +373,7 @@ async function generateAIReply(userName, userText, media) {
     .sort((a, b) => a.ts - b.ts)
     .slice(-10);
 
-  const systemPrompt = 'You are QuickChat AI, a friendly, concise, and helpful AI assistant pinned at the top of QuickChat. Reply clearly in the user\'s language (English, Hindi, or Hinglish if they use Hinglish). Keep responses concise and well-formatted.';
+  const systemPrompt = 'You are Chat AI, a friendly, concise, and helpful AI assistant pinned at the top of the chat app. Reply clearly in the user\'s language (English, Hindi, or Hinglish if they use Hinglish). Keep responses concise and well-formatted.';
   const promptText = userText || (media ? `[User sent a ${media.type}: ${media.name}]` : 'Hi');
 
   if (GEMINI_API_KEY) {
@@ -425,7 +425,7 @@ async function generateAIReply(userName, userText, media) {
     }
   }
 
-  return 'Hi! Main QuickChat AI hoon ✨ Abhi server par AI API key (`GEMINI_API_KEY` ya `GROQ_API_KEY`) set nahi hai — Render Environment mein key add karte hi main full power se reply karne lagunga!';
+  return 'Hi! Main Chat AI hoon ✨ Abhi server par AI API key (`GEMINI_API_KEY` ya `GROQ_API_KEY`) set nahi hai — Render Environment mein key add karte hi main full power se reply karne lagunga!';
 }
 
 function announce(name, online) {
