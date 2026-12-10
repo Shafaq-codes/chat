@@ -181,6 +181,7 @@ function join(name, tok, onFail) {
     removed = new Set(loadRemoved());
     save({ name: me, token });
     for (const k of Object.keys(convos)) delete convos[k];
+    getConvo('ai').online = true;
     res.history.forEach((m) => addMsg(m.from === me ? m.to : m.from, m));
     res.online.forEach((n) => { convos[n].online = true; });
     $('meName').textContent = '@' + me;
@@ -354,22 +355,36 @@ function renderResults(q, names) {
 
 // ---- conversation list
 function row(name, onClick, isSearchResult = false) {
+  const isAI = name === 'ai';
   const b = document.createElement('div');
-  b.className = 'row' + (name === current ? ' active' : '') + (pinned.has(name) ? ' pinned' : '');
+  b.className = 'row' + (isAI ? ' ai-row' : '') + (name === current ? ' active' : '') + (pinned.has(name) ? ' pinned' : '');
   b.setAttribute('role', 'button');
   b.setAttribute('tabindex', '0');
 
   const c = convos[name];
-  const dot = document.createElement('span');
-  dot.className = 'dot' + (c && c.online ? '' : ' off');
+  if (isAI) {
+    const av = document.createElement('span');
+    av.className = 'ai-avatar';
+    av.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>';
+    const n = document.createElement('span');
+    n.className = 'n';
+    n.textContent = 'QuickChat AI';
+    const pill = document.createElement('span');
+    pill.className = 'ai-pill';
+    pill.textContent = 'AI';
+    b.append(av, n, pill);
+  } else {
+    const dot = document.createElement('span');
+    dot.className = 'dot' + (c && c.online ? '' : ' off');
 
-  const n = document.createElement('span');
-  n.className = 'n';
-  n.textContent = '@' + name;
+    const n = document.createElement('span');
+    n.className = 'n';
+    n.textContent = '@' + name;
 
-  b.append(dot, n);
+    b.append(dot, n);
+  }
 
-  if (pinned.has(name)) {
+  if (!isAI && pinned.has(name)) {
     const pinBadge = document.createElement('span');
     pinBadge.className = 'pin-badge';
     pinBadge.title = 'Pinned conversation';
@@ -390,7 +405,7 @@ function row(name, onClick, isSearchResult = false) {
     b.appendChild(u);
   }
 
-  if (!isSearchResult) {
+  if (!isSearchResult && !isAI) {
     const actions = document.createElement('div');
     actions.className = 'row-actions';
 
@@ -433,9 +448,15 @@ function row(name, onClick, isSearchResult = false) {
 
 function renderList() {
   const list = $('list'); list.innerHTML = '';
-  let names = Object.keys(convos).filter((n) => !removed.has(n));
+  getConvo('ai').online = true;
+  list.appendChild(row('ai', () => open('ai')));
+
+  let names = Object.keys(convos).filter((n) => n !== 'ai' && !removed.has(n));
   if (!names.length) {
-    list.innerHTML = '<p class="empty">Search a username above to start a chat.</p>';
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = 'Search a username above to start a chat.';
+    list.appendChild(empty);
     return;
   }
   names.sort((a, b) => {
@@ -465,10 +486,11 @@ function open(name) {
   if (!blocked.has(name)) $('text').focus();
 }
 function chatUI() {
-  const c = convos[current], isBlocked = blocked.has(current);
-  $('title').textContent = '@' + current;
-  $('sub').textContent = c.typing ? 'typing…' : isBlocked ? 'blocked' : c.online ? 'online' : c.online === false ? 'offline' : '';
-  $('blockBtn').classList.toggle('hidden', isBlocked);
+  const isAI = current === 'ai';
+  const c = convos[current], isBlocked = !isAI && blocked.has(current);
+  $('title').textContent = isAI ? 'QuickChat AI ✨' : '@' + current;
+  $('sub').textContent = c.typing ? 'typing…' : isAI ? 'AI Assistant · Always online' : isBlocked ? 'blocked' : c.online ? 'online' : c.online === false ? 'offline' : '';
+  $('blockBtn').classList.toggle('hidden', isAI || isBlocked);
   $('send').classList.toggle('hidden', isBlocked);
   $('blockedBar').classList.toggle('hidden', !isBlocked);
   $('blockedTxt').textContent = 'You blocked @' + current + '. They can’t reach you.';
@@ -775,7 +797,14 @@ function renderMsgs() {
   box.innerHTML = '';
   const c = convos[current];
   if (!c) return;
-  if (!c.msgs.length) { const p = document.createElement('p'); p.className = 'placeholder'; p.textContent = 'Say hi to @' + current + '.'; box.appendChild(p); }
+  if (!c.msgs.length) {
+    const p = document.createElement('p');
+    p.className = 'placeholder';
+    p.textContent = current === 'ai'
+      ? 'Ask QuickChat AI anything — ideas, coding, translations, or quick answers! ✨'
+      : 'Say hi to @' + current + '.';
+    box.appendChild(p);
+  }
   c.msgs.forEach((m) => {
     if (m.sys) { box.appendChild(sysLine(m.text)); return; }
     const b = bubble(m);

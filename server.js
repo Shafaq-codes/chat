@@ -36,8 +36,13 @@ const CLOUDINARY_API_KEY = (process.env.CLOUDINARY_API_KEY || '').trim();
 const CLOUDINARY_API_SECRET = (process.env.CLOUDINARY_API_SECRET || '').trim();
 const MEDIA_ON = !!(CLOUDINARY_CLOUD_NAME && CLOUDINARY_API_KEY && CLOUDINARY_API_SECRET);
 
+// AI Chat Assistant (Gemini or Groq)
+const AI_ID = 'ai';
+const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
+const GROQ_API_KEY = (process.env.GROQ_API_KEY || '').trim();
+
 const NAME = /^[a-z0-9][a-z0-9_]{1,18}[a-z0-9]$/;
-const RESERVED = new Set(['admin', 'administrator', 'root', 'system', 'support', 'moderator', 'staff', 'help',
+const RESERVED = new Set(['ai', 'quickchat_ai', 'admin', 'administrator', 'root', 'system', 'support', 'moderator', 'staff', 'help',
   'official', 'security', 'guest', 'null', 'undefined', 'constructor', 'prototype', 'anonymous']);
 
 // ---- app + security headers
@@ -362,6 +367,67 @@ const getIp = (socket) => {
   return socket.handshake.address;
 };
 
+async function generateAIReply(userName, userText, media) {
+  const history = msgsOf(userName)
+    .filter((m) => (m.from === AI_ID || m.to === AI_ID) && visibleTo(m, userName) && m.text)
+    .sort((a, b) => a.ts - b.ts)
+    .slice(-10);
+
+  const systemPrompt = 'You are QuickChat AI, a friendly, concise, and helpful AI assistant pinned at the top of QuickChat. Reply clearly in the user\'s language (English, Hindi, or Hinglish if they use Hinglish). Keep responses concise and well-formatted.';
+  const promptText = userText || (media ? `[User sent a ${media.type}: ${media.name}]` : 'Hi');
+
+  if (GEMINI_API_KEY) {
+    try {
+      const contents = history.map((m) => ({
+        role: m.from === AI_ID ? 'model' : 'user',
+        parts: [{ text: m.text }]
+      }));
+      if (!contents.length || contents[contents.length - 1].parts[0].text !== promptText) {
+        contents.push({ role: 'user', parts: [{ text: promptText }] });
+      }
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents
+        })
+      });
+      const d = await r.json();
+      const reply = d?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (reply) return reply.trim().slice(0, 1800);
+      console.error('Gemini error:', JSON.stringify(d));
+    } catch (e) {
+      console.error('Gemini exception:', e.message);
+    }
+  }
+
+  if (GROQ_API_KEY) {
+    try {
+      const messages = [{ role: 'system', content: systemPrompt }];
+      for (const m of history) {
+        messages.push({ role: m.from === AI_ID ? 'assistant' : 'user', content: m.text });
+      }
+      if (!history.length || history[history.length - 1].text !== promptText) {
+        messages.push({ role: 'user', content: promptText });
+      }
+      const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${GROQ_API_KEY}` },
+        body: JSON.stringify({ model: 'llama-3.3-70b-versatile', messages, max_tokens: 700 })
+      });
+      const d = await r.json();
+      const reply = d?.choices?.[0]?.message?.content;
+      if (reply) return reply.trim().slice(0, 1800);
+      console.error('Groq error:', JSON.stringify(d));
+    } catch (e) {
+      console.error('Groq exception:', e.message);
+    }
+  }
+
+  return 'Hi! Main QuickChat AI hoon ✨ Abhi server par AI API key (`GEMINI_API_KEY` ya `GROQ_API_KEY`) set nahi hai — Render Environment mein key add karte hi main full power se reply karne lagunga!';
+}
+
 function announce(name, online) {
   const rec = users.get(name);
   const peers = new Set(msgsOf(name).map((m) => (m.from === name ? m.to : m.from)));
@@ -504,6 +570,32 @@ function sanitizeMedia(raw) {
     const media = p.media ? sanitizeMedia(p.media) : null;
     if (p.media && !media) return cb({ ok: false, error: 'Invalid media attachment.' });
     const self = users.get(me), target = users.get(to);
+    if (to === AI_ID) {
+      if (!text && !media) return cb({ ok: false, error: 'Message is empty.' });
+      if (!msgLimit(me)) return cb({ ok: false, error: 'Slow down a little.' });
+      if ((sentCount.get(me) || 0) >= MAX_PER_USER || msgs.size >= MAX_MESSAGES) return cb({ ok: false, error: 'Message limit reached. Older messages expire after 24 hours.' });
+      const now = Date.now();
+      const m = { id: now.toString(36) + (seq++).toString(36) + crypto.randomBytes(3).toString('hex'), from: me, to: AI_ID, text, media: media || undefined, ts: now,
+                  edited: false, status: 'seen', hidden: false };
+      addMsg(m);
+      cb({ ok: true, msg: view(m) });
+
+      const requester = me;
+      emitTo(requester, 'typing', { from: AI_ID, typing: true });
+      generateAIReply(requester, text, media).then((replyText) => {
+        emitTo(requester, 'typing', { from: AI_ID, typing: false });
+        if (!users.has(requester)) return;
+        const rNow = Date.now();
+        const aiMsg = { id: rNow.toString(36) + (seq++).toString(36) + crypto.randomBytes(3).toString('hex'), from: AI_ID, to: requester, text: replyText, ts: rNow,
+                        edited: false, status: 'delivered', hidden: false };
+        addMsg(aiMsg);
+        emitTo(requester, 'dm', view(aiMsg));
+      }).catch(() => {
+        emitTo(requester, 'typing', { from: AI_ID, typing: false });
+      });
+      return;
+    }
+
     if (!text && !media) return cb({ ok: false, error: 'Message is empty.' });
     if (!target || to === me) return cb({ ok: false, error: 'That user doesn’t exist or has left.' });
     if (self.blocked.has(to)) return cb({ ok: false, error: 'Unblock this user to send messages.' });
