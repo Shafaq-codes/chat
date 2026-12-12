@@ -19,9 +19,8 @@ const MAX_JOINS_PER_IP = +process.env.MAX_JOINS_PER_IP || 200;
 const MAX_MESSAGES = +process.env.MAX_MESSAGES || 100000;
 const MAX_PER_USER = 1000;
 
-// Chats live 24 hours (1440 minutes), then disappear for both people and from MongoDB.
-const TTL = (+process.env.MESSAGE_TTL_MINUTES || 1440) * 60 * 1000;
-const store = createStore(process.env.MONGODB_URI, TTL);
+// Chats are stored ONLY in the user's browser (not in MongoDB).
+const store = createStore(process.env.MONGODB_URI);
 
 // Admin Configuration (Hidden Console)
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'samad';
@@ -36,13 +35,8 @@ const CLOUDINARY_API_KEY = (process.env.CLOUDINARY_API_KEY || '').trim();
 const CLOUDINARY_API_SECRET = (process.env.CLOUDINARY_API_SECRET || '').trim();
 const MEDIA_ON = !!(CLOUDINARY_CLOUD_NAME && CLOUDINARY_API_KEY && CLOUDINARY_API_SECRET);
 
-// AI Chat Assistant (Gemini or Groq)
-const AI_ID = 'ai';
-const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || '').trim();
-const GROQ_API_KEY = (process.env.GROQ_API_KEY || '').trim();
-
 const NAME = /^[a-z0-9][a-z0-9_]{1,18}[a-z0-9]$/;
-const RESERVED = new Set(['ai', 'quickchat_ai', 'admin', 'administrator', 'root', 'system', 'support', 'moderator', 'staff', 'help',
+const RESERVED = new Set(['admin', 'administrator', 'root', 'system', 'support', 'moderator', 'staff', 'help',
   'official', 'security', 'guest', 'null', 'undefined', 'constructor', 'prototype', 'anonymous']);
 
 // ---- app + security headers
@@ -111,26 +105,18 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       sockets: u.socks.size,
       blockedCount: u.blocked.size,
       talkedCount: u.talked.size,
-      sentCount: sentCount.get(name) || 0
+      sentCount: 0
     });
   }
-
-  const msgsList = [...msgs.values()].filter(alive).sort((a, b) => b.ts - a.ts).slice(0, 100).map((m) => ({
-    id: m.id, from: m.from, to: m.to, text: m.text, ts: m.ts, status: m.status
-  }));
-
-  const now = Date.now();
-  const msgsToday = msgsList.filter((m) => now - m.ts < 24 * 60 * 60 * 1000).length;
-  const msgsLastHour = msgsList.filter((m) => now - m.ts < 60 * 60 * 1000).length;
 
   res.json({
     ok: true,
     stats: {
       totalUsers: users.size,
       onlineUsers: usersList.filter((u) => u.online).length,
-      totalMessages: msgs.size,
-      messagesToday: msgsToday,
-      messagesLastHour: msgsLastHour,
+      totalMessages: 0,
+      messagesToday: 0,
+      messagesLastHour: 0,
       retiredCount: retired.size,
       storageKind: store.kind,
       captchaOn: CAPTCHA_ON,
@@ -138,7 +124,7 @@ app.get('/api/admin/overview', requireAdmin, async (req, res) => {
       memoryMB: Math.round(process.memoryUsage().rss / (1024 * 1024))
     },
     users: usersList,
-    messages: msgsList,
+    messages: [],
     retired: [...retired],
     logs
   });
@@ -251,9 +237,7 @@ app.post('/api/admin/reset-all', requireAdmin, async (req, res) => {
     }
   }
   users.clear();
-  msgs.clear();
-  inbox.clear();
-  sentCount.clear();
+  pendingQueue.clear();
   retired.clear();
   await store.saveAdminLog({ type: 'SYSTEM_RESET_ALL', detail: 'All sessions, users, and messages wiped by admin', ip: req.ip });
   res.json({ ok: true, message: 'All in-memory state cleared and all sockets disconnected.' });
@@ -295,11 +279,9 @@ const io = new Server(server, {
   },
 });
 
-// ---- state (live copy in memory; MongoDB keeps the saved copy when it is configured)
+// ---- state (usernames in MongoDB; temporary pendingQueue only for offline delivery)
 const users = new Map();
-const msgs = new Map();
-const inbox = new Map();
-const sentCount = new Map();
+const pendingQueue = new Map(); // username -> [{ event, data }] (cleared immediately when user comes online)
 const ipSockets = new Map();
 const retired = new Set();
 let seq = 0;
@@ -311,19 +293,19 @@ const hash = (t) => crypto.createHash('sha256').update(t).digest();
 const tokenOk = (rec, t) => typeof t === 'string' && t.length >= 16 && t.length <= 128 && crypto.timingSafeEqual(hash(t), rec.tokenHash);
 const isOnline = (u) => !!(u && u.socks.size);
 const emitTo = (name, ev, data) => io.to('u:' + name).emit(ev, data);
-const view = (m) => ({ id: m.id, from: m.from, to: m.to, text: m.text, media: m.media || undefined, ts: m.ts, edited: m.edited, status: m.status });
-const alive = (m) => m.ts + TTL > Date.now();
-const idsOf = (name) => inbox.get(name) || new Set();
-const msgsOf = (name) => [...idsOf(name)].map((id) => msgs.get(id)).filter((m) => m && alive(m));
-const visibleTo = (m, name) => !(m.deletedFor && m.deletedFor.has(name)) && (m.from === name || (m.to === name && !m.hidden));
 const bump = (map, k, d) => { const v = (map.get(k) || 0) + d; v > 0 ? map.set(k, v) : map.delete(k); return v; };
 
-function indexMsg(m) {
-  msgs.set(m.id, m); bump(sentCount, m.from, 1);
-  for (const n of [m.from, m.to]) { if (!inbox.has(n)) inbox.set(n, new Set()); inbox.get(n).add(m.id); }
+function deliverOrQueue(targetName, event, data) {
+  const target = users.get(targetName);
+  if (isOnline(target)) {
+    emitTo(targetName, event, data);
+    return true;
+  }
+  if (!pendingQueue.has(targetName)) pendingQueue.set(targetName, []);
+  const q = pendingQueue.get(targetName);
+  if (q.length < 500) q.push({ event, data });
+  return false;
 }
-function addMsg(m) { indexMsg(m); store.saveMsg(m); }
-const touch = (m) => store.saveMsg(m);
 
 function deleteCloudinaryAsset(media) {
   if (!MEDIA_ON || !media || !media.publicId) return;
@@ -332,12 +314,6 @@ function deleteCloudinaryAsset(media) {
   const sig = crypto.createHash('sha1').update(`public_id=${media.publicId}&timestamp=${timestamp}${CLOUDINARY_API_SECRET}`).digest('hex');
   const body = new URLSearchParams({ public_id: media.publicId, api_key: CLOUDINARY_API_KEY, timestamp: String(timestamp), signature: sig });
   fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/${rType}/destroy`, { method: 'POST', body }).catch(() => {});
-}
-
-function delMsg(m) {
-  if (m.media) deleteCloudinaryAsset(m.media);
-  store.deleteMsg(m.id); msgs.delete(m.id); bump(sentCount, m.from, -1);
-  for (const n of [m.from, m.to]) inbox.get(n) && inbox.get(n).delete(m.id);
 }
 const persistUser = (name) => {
   const u = users.get(name);
@@ -367,128 +343,13 @@ const getIp = (socket) => {
   return socket.handshake.address;
 };
 
-async function fetchMediaInlinePart(media) {
-  if (!media || !media.url || !media.url.startsWith('https://res.cloudinary.com/')) return null;
-  if (media.size && media.size > 10 * 1024 * 1024) return null;
-  if (!['image', 'audio', 'video', 'file'].includes(media.type)) return null;
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 8000);
-  try {
-    const res = await fetch(media.url, { signal: ctl.signal });
-    if (!res.ok) return null;
-    const ct = (res.headers.get('content-type') || '').split(';')[0].trim();
-    const supported = ct.startsWith('image/') || ct.startsWith('audio/') || ct.startsWith('video/') || ct === 'application/pdf' || ct.startsWith('text/');
-    if (!supported) return null;
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length > 10 * 1024 * 1024) return null;
-    return { inlineData: { mimeType: ct, data: buf.toString('base64') } };
-  } catch (e) {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function cleanAIReplyText(text) {
-  return String(text || '')
-    .replace(/\*\*(.*?)\*\*/g, '$1')
-    .replace(/__(.*?)__/g, '$1')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/\$([^$\n]+)\$/g, '$1')
-    .replace(/\\times/g, '×')
-    .replace(/\\div/g, '÷')
-    .replace(/\\approx/g, '≈')
-    .replace(/\\neq/g, '≠')
-    .replace(/\\leq/g, '≤')
-    .replace(/\\geq/g, '≥')
-    .trim()
-    .slice(0, 1950);
-}
-
-async function generateAIReply(userName, userText, media) {
-  const history = msgsOf(userName)
-    .filter((m) => (m.from === AI_ID || m.to === AI_ID) && visibleTo(m, userName) && (m.text || m.media))
-    .sort((a, b) => a.ts - b.ts)
-    .slice(-10);
-
-  const systemPrompt = 'You are Chat AI, a friendly, concise, and helpful AI assistant pinned at the top of the chat app. You can see images, listen to voice notes, and read PDFs sent by the user. Reply clearly in the user\'s language (English, Hindi, or Hinglish if they use Hinglish). IMPORTANT: Write in clean plain text only — do NOT use Markdown formatting (no **, *, ##, or backticks) and do NOT use LaTeX (no $...$ or \\times). Use clean Unicode symbols like ×, ÷, •, and neat line breaks.';
-  const promptText = userText || (media ? `Please check this ${media.type} (${media.name || 'attachment'}).` : 'Hi');
-
-  if (GEMINI_API_KEY) {
-    try {
-      const contents = [];
-      for (let i = 0; i < history.length; i++) {
-        const m = history[i];
-        const parts = [];
-        // Attach inline media for recent user messages (last 3 messages) so follow-ups like "solve this" work
-        if (m.media && i >= history.length - 3) {
-          const inlinePart = await fetchMediaInlinePart(m.media);
-          if (inlinePart) parts.push(inlinePart);
-        }
-        if (m.text) parts.push({ text: m.text });
-        else if (m.media && !parts.length) parts.push({ text: `[Sent a ${m.media.type}: ${m.media.name || 'file'}]` });
-        else if (m.media) parts.push({ text: `Please analyze this ${m.media.type}.` });
-        if (parts.length) contents.push({ role: m.from === AI_ID ? 'model' : 'user', parts });
-      }
-      if (!history.length || (history[history.length - 1].from === AI_ID)) {
-        const parts = [];
-        if (media) {
-          const inlinePart = await fetchMediaInlinePart(media);
-          if (inlinePart) parts.push(inlinePart);
-        }
-        parts.push({ text: promptText });
-        contents.push({ role: 'user', parts });
-      }
-
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents
-        })
-      });
-      const d = await r.json();
-      const reply = d?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (reply) return cleanAIReplyText(reply);
-      console.error('Gemini error:', JSON.stringify(d));
-    } catch (e) {
-      console.error('Gemini exception:', e.message);
-    }
-  }
-
-  if (GROQ_API_KEY) {
-    try {
-      const messages = [{ role: 'system', content: systemPrompt }];
-      for (const m of history) {
-        if (m.text) messages.push({ role: m.from === AI_ID ? 'assistant' : 'user', content: m.text });
-      }
-      if (!history.length || history[history.length - 1].text !== promptText) {
-        messages.push({ role: 'user', content: promptText });
-      }
-      const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${GROQ_API_KEY}` },
-        body: JSON.stringify({ model: 'llama-3.3-70b-versatile', messages, max_tokens: 700 })
-      });
-      const d = await r.json();
-      const reply = d?.choices?.[0]?.message?.content;
-      if (reply) return cleanAIReplyText(reply);
-      console.error('Groq error:', JSON.stringify(d));
-    } catch (e) {
-      console.error('Groq exception:', e.message);
-    }
-  }
-
-  return 'Hi! Main Chat AI hoon ✨ Abhi server par AI API key (`GEMINI_API_KEY` ya `GROQ_API_KEY`) set nahi hai — Render Environment mein key add karte hi main full power se reply karne lagunga!';
-}
-
 function announce(name, online) {
   const rec = users.get(name);
-  const peers = new Set(msgsOf(name).map((m) => (m.from === name ? m.to : m.from)));
-  for (const p of peers) {
-    const pr = users.get(p);
-    if (rec && pr && !rec.blocked.has(p) && !pr.blocked.has(name)) emitTo(p, 'presence', { name, online });
+  if (!rec) return;
+  for (const [p, pr] of users) {
+    if (p !== name && (rec.talked.has(p) || pr.talked.has(name)) && !rec.blocked.has(p) && !pr.blocked.has(name)) {
+      emitTo(p, 'presence', { name, online });
+    }
   }
 }
 
@@ -573,16 +434,31 @@ io.on('connection', (socket) => {
     }
     rec.socks.add(socket.id); socket.join('u:' + name); me = name; persistUser(name);
 
-    const done = new Map();
-    for (const m of msgsOf(name)) {
-      if (m.to === name && !m.hidden && m.status === 'sent') { m.status = 'delivered'; touch(m); (done.get(m.from) || done.set(m.from, []).get(m.from)).push(m.id); }
-    }
-    for (const [from, ids] of done) emitTo(from, 'status', { ids, status: 'delivered' });
+    const clientPeers = Array.isArray(p.peers) ? p.peers.map(clean).filter((x) => x && x !== name && users.has(x)).slice(0, 200) : [];
+    for (const peer of clientPeers) rec.talked.add(peer);
 
-    const history = msgsOf(name).filter((m) => visibleTo(m, name)).sort((a, b) => a.ts - b.ts).map(view);
-    const peers = new Set(history.map((m) => (m.from === name ? m.to : m.from)));
-    cb({ ok: true, username: name, token: issued, ttl: TTL, blocked: [...rec.blocked], history,
-         online: [...peers].filter((x) => isOnline(users.get(x))) });
+    // Drain any temporary offline events queued for this user, then delete from server memory
+    const pending = pendingQueue.get(name) || [];
+    pendingQueue.delete(name);
+
+    const deliveredBySender = new Map();
+    for (const item of pending) {
+      if (item.event === 'dm' && item.data && item.data.from) {
+        item.data.status = 'delivered';
+        const list = deliveredBySender.get(item.data.from) || [];
+        list.push(item.data.id);
+        deliveredBySender.set(item.data.from, list);
+      }
+    }
+    for (const [from, ids] of deliveredBySender) {
+      deliverOrQueue(from, 'status', { ids, status: 'delivered' });
+    }
+
+    const onlinePeers = new Set();
+    for (const peer of [...rec.talked, ...clientPeers]) {
+      if (isOnline(users.get(peer))) onlinePeers.add(peer);
+    }
+    cb({ ok: true, username: name, token: issued, blocked: [...rec.blocked], pending, online: [...onlinePeers] });
     if (rec.socks.size === 1) announce(name, true);
   });
 
@@ -594,7 +470,9 @@ io.on('connection', (socket) => {
     const mine = users.get(me);
     const results = [];
     for (const [n, u] of users) {
-      if (n !== me && isOnline(u) && n.includes(term) && !u.blocked.has(me) && !mine.blocked.has(n)) results.push(n);
+      if (n !== me && n.includes(term) && !u.blocked.has(me) && !mine.blocked.has(n)) {
+        results.push({ name: n, online: isOnline(u) });
+      }
       if (results.length >= 10) break;
     }
     cb({ ok: true, results });
@@ -625,32 +503,6 @@ function sanitizeMedia(raw) {
     const media = p.media ? sanitizeMedia(p.media) : null;
     if (p.media && !media) return cb({ ok: false, error: 'Invalid media attachment.' });
     const self = users.get(me), target = users.get(to);
-    if (to === AI_ID) {
-      if (!text && !media) return cb({ ok: false, error: 'Message is empty.' });
-      if (!msgLimit(me)) return cb({ ok: false, error: 'Slow down a little.' });
-      if ((sentCount.get(me) || 0) >= MAX_PER_USER || msgs.size >= MAX_MESSAGES) return cb({ ok: false, error: 'Message limit reached. Older messages expire after 24 hours.' });
-      const now = Date.now();
-      const m = { id: now.toString(36) + (seq++).toString(36) + crypto.randomBytes(3).toString('hex'), from: me, to: AI_ID, text, media: media || undefined, ts: now,
-                  edited: false, status: 'seen', hidden: false };
-      addMsg(m);
-      cb({ ok: true, msg: view(m) });
-
-      const requester = me;
-      emitTo(requester, 'typing', { from: AI_ID, typing: true });
-      generateAIReply(requester, text, media).then((replyText) => {
-        emitTo(requester, 'typing', { from: AI_ID, typing: false });
-        if (!users.has(requester)) return;
-        const rNow = Date.now();
-        const aiMsg = { id: rNow.toString(36) + (seq++).toString(36) + crypto.randomBytes(3).toString('hex'), from: AI_ID, to: requester, text: replyText, ts: rNow,
-                        edited: false, status: 'delivered', hidden: false };
-        addMsg(aiMsg);
-        emitTo(requester, 'dm', view(aiMsg));
-      }).catch(() => {
-        emitTo(requester, 'typing', { from: AI_ID, typing: false });
-      });
-      return;
-    }
-
     if (!text && !media) return cb({ ok: false, error: 'Message is empty.' });
     if (!target || to === me) return cb({ ok: false, error: 'That user doesn’t exist or has left.' });
     if (self.blocked.has(to)) return cb({ ok: false, error: 'Unblock this user to send messages.' });
@@ -659,70 +511,61 @@ function sanitizeMedia(raw) {
       if (!newChatLimit(me)) return cb({ ok: false, error: 'You’re starting too many new chats. Wait a few minutes.' });
       if (self.talked.size < 200) self.talked.add(to);
     }
-    if ((sentCount.get(me) || 0) >= MAX_PER_USER || msgs.size >= MAX_MESSAGES) return cb({ ok: false, error: 'Message limit reached. Older messages expire after 24 hours.' });
+    if (target.talked.size < 200) target.talked.add(me);
     const now = Date.now();
+    const hidden = target.blocked.has(me);
+    const delivered = !hidden && isOnline(target);
     const m = { id: now.toString(36) + (seq++).toString(36) + crypto.randomBytes(3).toString('hex'), from: me, to, text, media: media || undefined, ts: now,
-                edited: false, status: 'sent', hidden: target.blocked.has(me) };
-    addMsg(m);
-    const logPreview = media ? `[${media.type}] ${text}`.trim() : text;
-    store.saveAdminLog({ type: 'MESSAGE', detail: `@${me} → @${to}: ${logPreview.slice(0, 35)}`, from: me, to });
+                edited: false, status: delivered ? 'delivered' : 'sent' };
 
-    if (!m.hidden && isOnline(target)) { m.status = 'delivered'; touch(m); emitTo(to, 'dm', view(m)); }
-    cb({ ok: true, msg: view(m) });
+    if (!hidden) {
+      deliverOrQueue(to, 'dm', m);
+    }
+    cb({ ok: true, msg: m });
   });
 
-  on('seen', (peer) => {
+  on('seen', (p) => {
     if (!me) return;
-    const from = clean(peer), ids = [];
-    if (users.get(me).blocked.has(from)) return;
-    for (const m of msgsOf(me)) {
-      if (m.from === from && m.to === me && !m.hidden && m.status !== 'seen') { m.status = 'seen'; touch(m); ids.push(m.id); }
-    }
-    if (ids.length) emitTo(from, 'status', { ids, status: 'seen' });
+    const from = clean(typeof p === 'string' ? p : p && p.from);
+    const ids = p && Array.isArray(p.ids) ? p.ids.slice(0, 500) : [];
+    if (!from || !ids.length || !users.has(from) || users.get(me).blocked.has(from)) return;
+    deliverOrQueue(from, 'status', { ids, status: 'seen' });
   });
 
   on('edit', (p, cb) => {
     if (!me) return cb({ ok: false, error: 'Pick a username first.' });
     p = p && typeof p === 'object' ? p : {};
-    const m = msgs.get(str(p.id, 64)), text = str(p.text, 1000).trim();
-    if (!m || m.from !== me || !alive(m)) return cb({ ok: false, error: 'That message has expired.' });
+    const id = str(p.id, 64), to = clean(p.to), text = str(p.text, 1000).trim();
+    if (!id || !to) return cb({ ok: false, error: 'Invalid message.' });
     if (!text) return cb({ ok: false, error: 'Message is empty.' });
     if (!msgLimit(me)) return cb({ ok: false, error: 'Slow down a little.' });
-    m.text = text; m.edited = true; touch(m);
-    const target = users.get(m.to);
-    if (!m.hidden && target && !target.blocked.has(me)) emitTo(m.to, 'edited', { id: m.id, text });
+    const target = users.get(to);
+    if (target && !target.blocked.has(me)) {
+      deliverOrQueue(to, 'edited', { id, from: me, text });
+    }
     cb({ ok: true });
   });
 
-  on('unsend', (id, cb) => {
+  on('unsend', (p, cb) => {
     if (!me) return cb({ ok: false, error: 'Pick a username first.' });
-    const m = msgs.get(str(id, 64));
-    if (!m || m.from !== me || !alive(m)) return cb({ ok: false, error: 'Message not found or expired.' });
-    delMsg(m);
-    const target = users.get(m.to);
-    if (!m.hidden && target && !target.blocked.has(me)) emitTo(m.to, 'unsent', { id: m.id, from: me });
-    emitTo(me, 'unsent', { id: m.id, from: me });
+    const id = typeof p === 'string' ? str(p, 64) : str(p && p.id, 64);
+    const to = p && typeof p === 'object' ? clean(p.to) : '';
+    if (!id) return cb({ ok: false, error: 'Invalid message.' });
+    if (p && p.mediaPublicId) {
+      deleteCloudinaryAsset({ publicId: str(p.mediaPublicId, 200), resourceType: str(p.mediaResourceType, 16) });
+    }
+    const target = to ? users.get(to) : null;
+    if (target && !target.blocked.has(me)) {
+      deliverOrQueue(to, 'unsent', { id, from: me });
+    }
+    emitTo(me, 'unsent', { id, from: me });
     cb({ ok: true });
   });
 
   on('delete_for_me', (p, cb) => {
     if (!me) return cb({ ok: false, error: 'Pick a username first.' });
     const ids = p && Array.isArray(p.ids) ? p.ids.slice(0, 1000) : [];
-    const deletedIds = [];
-    for (const rawId of ids) {
-      const m = msgs.get(str(rawId, 64));
-      if (!m || !alive(m)) continue;
-      if (m.from !== me && m.to !== me) continue;
-      if (!m.deletedFor) m.deletedFor = new Set();
-      m.deletedFor.add(me);
-      deletedIds.push(m.id);
-      if (m.deletedFor.has(m.from) && m.deletedFor.has(m.to)) {
-        delMsg(m);
-      } else {
-        touch(m);
-      }
-    }
-    cb({ ok: true, deletedIds });
+    cb({ ok: true, deletedIds: ids });
   });
 
   on('typing', (p) => {
@@ -745,8 +588,8 @@ function sanitizeMedia(raw) {
     if (!me) return cb({ ok: true });
     const name = me;
     announce(name, false);
-    for (const m of msgsOf(name)) delMsg(m);
-    inbox.delete(name); users.delete(name); store.deleteUser(name);
+    pendingQueue.delete(name);
+    users.delete(name); store.deleteUser(name);
     retired.add(name); store.saveRetired(name);
     store.saveAdminLog({ type: 'USER_RETIRED', detail: `@${name} left and username permanently retired`, user: name });
     me = null; cb({ ok: true });
@@ -764,8 +607,6 @@ function sanitizeMedia(raw) {
 });
 
 setInterval(() => {
-  const now = Date.now();
-  for (const m of [...msgs.values()]) if (now - m.ts > TTL) delMsg(m);
   [joinLimit, newAccountLimit, searchLimit, msgLimit, newChatLimit].forEach((l) => l.sweep());
 }, 30000).unref();
 
@@ -775,11 +616,10 @@ process.on('unhandledRejection', (e) => console.error('unhandled:', e && e.messa
 (async () => {
   try {
     await store.init();
-    const data = await store.loadAll(), now = Date.now();
+    const data = await store.loadAll();
     for (const u of data.users) {
       users.set(u.id, { tokenHash: Buffer.from(u.tokenHash, 'hex'), socks: new Set(), blocked: new Set(u.blocked || []), ip: '', talked: new Set() });
     }
-    for (const m of data.msgs) if (m.ts + TTL > now) indexMsg({ id: m.id, from: m.from, to: m.to, text: m.text, media: m.media || undefined, ts: m.ts, edited: !!m.edited, status: m.status, hidden: !!m.hidden, deletedFor: new Set(Array.isArray(m.deletedFor) ? m.deletedFor : []) });
     for (const n of data.retired) retired.add(n);
     server.listen(PORT, () => {
       console.log('Chat running on http://localhost:' + PORT + ' | storage: ' + store.kind + ' | captcha: off');

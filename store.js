@@ -1,17 +1,17 @@
 // Storage layer. Uses memory by default; uses MongoDB when MONGODB_URI is set.
-// MongoDB holds:
-//   users      - username, token hash and block list
+// MongoDB holds ONLY:
+//   users      - username, token hash and block list (so claimed usernames never repeat)
 //   retired    - usernames that are gone for good
-//   msgs       - chats (auto-expire after 24 hours with TTL index)
-//   admin_logs - server audit & admin logs persisted permanently
+//   admin_logs - server audit & admin logs
+// Chats are stored ONLY in the user's browser (not in MongoDB).
 
 function memoryStore() {
   const memLogs = [];
   return {
     kind: 'memory (data is lost on restart)',
     async init() {},
-    async loadAll() { return { users: [], msgs: [], retired: [] }; },
-    saveUser() {}, deleteUser() {}, saveMsg() {}, deleteMsg() {}, saveRetired() {}, deleteRetired() {},
+    async loadAll() { return { users: [], retired: [] }; },
+    saveUser() {}, deleteUser() {}, saveRetired() {}, deleteRetired() {},
     saveAdminLog(e) {
       memLogs.unshift({ ...e, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), createdAt: new Date() });
       if (memLogs.length > 200) memLogs.pop();
@@ -20,7 +20,7 @@ function memoryStore() {
   };
 }
 
-function mongoStore(uri, TTL) {
+function mongoStore(uri) {
   const { MongoClient } = require('mongodb');
   let client, db;
   const col = (n) => db.collection(n);
@@ -28,32 +28,24 @@ function mongoStore(uri, TTL) {
   const strip = (d) => { if (!d) return null; const { _id, ...rest } = d; return { id: _id, ...rest }; };
 
   return {
-    kind: 'MongoDB',
+    kind: 'MongoDB (usernames only)',
     async init() {
       client = new MongoClient(uri, { serverSelectionTimeoutMS: 8000 });
       await client.connect();
       db = client.db(process.env.MONGODB_DB || 'guestchat');
-      await col('msgs').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }); // auto-remove after 24h
-      await col('admin_logs').createIndex({ createdAt: -1 }); // index for fast log retrieval
+      await col('admin_logs').createIndex({ createdAt: -1 });
     },
     async loadAll() {
-      const [users, msgs, retired] = await Promise.all([
+      const [users, retired] = await Promise.all([
         col('users').find({}).toArray(),
-        col('msgs').find({ expiresAt: { $gt: new Date() } }).toArray(),
         col('retired').find({}).toArray(),
       ]);
-      return { users: users.map(strip), msgs: msgs.map(strip), retired: retired.map((d) => d._id) };
+      return { users: users.map(strip), retired: retired.map((d) => d._id) };
     },
     saveUser: guard((name, u) => col('users').updateOne({ _id: name }, { $set: { tokenHash: u.tokenHash, blocked: u.blocked } }, { upsert: true })),
     deleteUser: guard((name) => col('users').deleteOne({ _id: name })),
     saveRetired: guard((name) => col('retired').replaceOne({ _id: name }, { _id: name }, { upsert: true })),
     deleteRetired: guard((name) => col('retired').deleteOne({ _id: name })),
-    saveMsg: guard((m) => col('msgs').replaceOne({ _id: m.id }, {
-      _id: m.id, from: m.from, to: m.to, text: m.text, media: m.media || null, ts: m.ts, edited: m.edited, status: m.status, hidden: m.hidden,
-      deletedFor: m.deletedFor ? [...m.deletedFor] : [],
-      expiresAt: new Date(m.ts + TTL),
-    }, { upsert: true })),
-    deleteMsg: guard((id) => col('msgs').deleteOne({ _id: id })),
 
     // Admin audit logging directly in MongoDB
     saveAdminLog: guard((entry) => col('admin_logs').insertOne({
@@ -72,4 +64,4 @@ function mongoStore(uri, TTL) {
   };
 }
 
-exports.createStore = (uri, ttl) => (uri ? mongoStore(uri, ttl) : memoryStore());
+exports.createStore = (uri) => (uri ? mongoStore(uri) : memoryStore());

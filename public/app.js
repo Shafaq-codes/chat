@@ -169,21 +169,87 @@ if (!saved()) {
   }
 }
 
+// ---- browser-only chat persistence (stays forever until Leave or clearing site data)
+function chatStorageKey(name) { return 'gc_chats_' + (name || me || 'guest'); }
+function loadChats(name) {
+  try {
+    const raw = localStorage.getItem(chatStorageKey(name));
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) { return {}; }
+}
+function saveChats() {
+  if (!me) return;
+  try {
+    const out = {};
+    for (const [peer, c] of Object.entries(convos)) {
+      out[peer] = {
+        msgs: (c.msgs || []).filter((m) => !m.sys),
+        unread: c.unread || 0
+      };
+    }
+    localStorage.setItem(chatStorageKey(me), JSON.stringify(out));
+  } catch (e) {}
+}
+function clearUserStorage(name) {
+  try {
+    if (name) {
+      localStorage.removeItem('gc_chats_' + name);
+      localStorage.removeItem('gc_pinned_' + name);
+      localStorage.removeItem('gc_removed_' + name);
+    }
+  } catch (e) {}
+}
+
 // ---- join / rejoin
 function join(name, tok, onFail) {
-  socket.emit('join', { name, token: tok || undefined, rejoin: !!tok }, (res) => {
+  const localConvos = loadChats(name);
+  const peers = Object.keys(localConvos);
+  socket.emit('join', { name, token: tok || undefined, rejoin: !!tok, peers }, (res) => {
     if (!res.ok) {
       hideSplash();
       return onFail(res.error);
     }
-    me = res.username; token = res.token || tok; TTL = res.ttl || TTL; blocked = new Set(res.blocked);
+    me = res.username; token = res.token || tok; blocked = new Set(res.blocked);
     pinned = new Set(loadPinned());
     removed = new Set(loadRemoved());
     save({ name: me, token });
     for (const k of Object.keys(convos)) delete convos[k];
-    getConvo('ai').online = true;
-    res.history.forEach((m) => addMsg(m.from === me ? m.to : m.from, m));
-    res.online.forEach((n) => { convos[n].online = true; });
+
+    // Restore browser-saved chats
+    for (const [peer, data] of Object.entries(localConvos)) {
+      if (peer === 'ai') continue;
+      convos[peer] = {
+        msgs: Array.isArray(data.msgs) ? data.msgs : [],
+        unread: data.unread || 0,
+        online: false,
+        typing: false
+      };
+    }
+
+    // Apply any messages/edits/unsends/status updates queued while user was offline
+    if (Array.isArray(res.pending)) {
+      for (const item of res.pending) {
+        if (item.event === 'dm' && item.data) {
+          const m = item.data;
+          if (removed.has(m.from)) { removed.delete(m.from); saveRemoved(); }
+          addMsg(m.from, m);
+          if (current !== m.from) getConvo(m.from).unread++;
+        } else if (item.event === 'edited' && item.data) {
+          const m = findMsg(item.data.id);
+          if (m) { m.text = item.data.text; m.edited = true; }
+        } else if (item.event === 'unsent' && item.data) {
+          removeLocalMsg(item.data.id, true);
+        } else if (item.event === 'status' && item.data) {
+          (item.data.ids || []).forEach((id) => {
+            const m = findMsg(id);
+            if (m && RANK[item.data.status] > RANK[m.status]) m.status = item.data.status;
+          });
+        }
+      }
+    }
+
+    res.online.forEach((n) => { getConvo(n).online = true; });
+    saveChats();
     $('meName').textContent = '@' + me;
     hideSplash();
     $('login').classList.add('hidden');
@@ -194,7 +260,9 @@ function join(name, tok, onFail) {
 }
 function getConvo(n) { return convos[n] || (convos[n] = { msgs: [], unread: 0, online: null, typing: false }); }
 function addMsg(peer, m) {
-  getConvo(peer).msgs.push({ id: m.id, mine: m.from === me, text: m.text || '', media: m.media || null, ts: m.ts, edited: m.edited, status: m.status });
+  const list = getConvo(peer).msgs;
+  if (list.some((x) => x.id === m.id)) return;
+  list.push({ id: m.id, mine: m.from === me, text: m.text || '', media: m.media || null, ts: m.ts, edited: m.edited, status: m.status });
 }
 $('loginForm').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -204,6 +272,8 @@ $('loginForm').addEventListener('submit', (e) => {
   join(name, tok, (err) => { $('loginErr').textContent = err; });
 });
 socket.on('kicked', (d) => {
+  const s = saved();
+  clearUserStorage(me || (s && s.name));
   save(null);
   document.documentElement.classList.remove('has-session');
   if (d && d.reason) alert(d.reason);
@@ -212,6 +282,7 @@ socket.on('kicked', (d) => {
 socket.on('connect', () => {
   if (me) {
     join(me, token, () => {
+      clearUserStorage(me);
       save(null);
       document.documentElement.classList.remove('has-session');
       location.reload();
@@ -221,6 +292,7 @@ socket.on('connect', () => {
     if (s) {
       if ($('splashStatus')) $('splashStatus').textContent = 'Connecting as @' + s.name + '...';
       join(s.name, s.token, (err) => {
+        clearUserStorage(s.name);
         save(null);
         hideSplash();
         $('login').classList.remove('hidden');
@@ -234,12 +306,14 @@ socket.on('connect', () => {
 $('leave').addEventListener('click', () => {
   showConfirm({
     title: 'Leave & Delete Account?',
-    message: 'Your chats will be removed and @' + me + ' can never be used again by anyone, including you.',
+    message: 'Your chats will be removed from this browser and @' + me + ' can never be used again by anyone, including you.',
     confirmText: 'Leave Forever',
     cancelText: 'Stay',
     type: 'danger',
     onConfirm: () => {
+      const oldMe = me;
       socket.emit('leave', null, () => {
+        clearUserStorage(oldMe);
         save(null);
         document.documentElement.classList.remove('has-session');
         location.reload();
@@ -339,13 +413,15 @@ $('q').addEventListener('input', () => {
   clearTimeout(timer);
   timer = setTimeout(() => socket.emit('search', $('q').value, (res) => renderResults($('q').value, res.results || [])), 200);
 });
-function renderResults(q, names) {
+function renderResults(q, items) {
   const box = $('results'); box.innerHTML = '';
   if (!q.trim()) return;
   if (q.trim().length < 2) { box.innerHTML = '<p class="empty tight">Type at least 2 characters.</p>'; return; }
-  if (!names.length) { box.innerHTML = '<p class="empty tight">No online user matches that.</p>'; return; }
-  names.forEach((n) => {
-    getConvo(n).online = true;
+  if (!items.length) { box.innerHTML = '<p class="empty tight">No user matches that.</p>'; return; }
+  items.forEach((item) => {
+    const n = typeof item === 'string' ? item : item.name;
+    const isOn = typeof item === 'string' ? true : !!item.online;
+    getConvo(n).online = isOn;
     box.appendChild(row(n, () => {
       if (removed.has(n)) { removed.delete(n); saveRemoved(); }
       open(n); $('q').value = ''; box.innerHTML = '';
@@ -355,36 +431,22 @@ function renderResults(q, names) {
 
 // ---- conversation list
 function row(name, onClick, isSearchResult = false) {
-  const isAI = name === 'ai';
   const b = document.createElement('div');
-  b.className = 'row' + (isAI ? ' ai-row' : '') + (name === current ? ' active' : '') + (pinned.has(name) ? ' pinned' : '');
+  b.className = 'row' + (name === current ? ' active' : '') + (pinned.has(name) ? ' pinned' : '');
   b.setAttribute('role', 'button');
   b.setAttribute('tabindex', '0');
 
   const c = convos[name];
-  if (isAI) {
-    const av = document.createElement('span');
-    av.className = 'ai-avatar';
-    av.innerHTML = '<img src="/favicon.png" alt="Chat AI">';
-    const n = document.createElement('span');
-    n.className = 'n';
-    n.textContent = 'Chat AI';
-    const pill = document.createElement('span');
-    pill.className = 'ai-pill';
-    pill.textContent = 'AI';
-    b.append(av, n, pill);
-  } else {
-    const dot = document.createElement('span');
-    dot.className = 'dot' + (c && c.online ? '' : ' off');
+  const dot = document.createElement('span');
+  dot.className = 'dot' + (c && c.online ? '' : ' off');
 
-    const n = document.createElement('span');
-    n.className = 'n';
-    n.textContent = '@' + name;
+  const n = document.createElement('span');
+  n.className = 'n';
+  n.textContent = '@' + name;
 
-    b.append(dot, n);
-  }
+  b.append(dot, n);
 
-  if (!isAI && pinned.has(name)) {
+  if (pinned.has(name)) {
     const pinBadge = document.createElement('span');
     pinBadge.className = 'pin-badge';
     pinBadge.title = 'Pinned conversation';
@@ -405,7 +467,7 @@ function row(name, onClick, isSearchResult = false) {
     b.appendChild(u);
   }
 
-  if (!isSearchResult && !isAI) {
+  if (!isSearchResult) {
     const actions = document.createElement('div');
     actions.className = 'row-actions';
 
@@ -448,15 +510,9 @@ function row(name, onClick, isSearchResult = false) {
 
 function renderList() {
   const list = $('list'); list.innerHTML = '';
-  getConvo('ai').online = true;
-  list.appendChild(row('ai', () => open('ai')));
-
-  let names = Object.keys(convos).filter((n) => n !== 'ai' && !removed.has(n));
+  let names = Object.keys(convos).filter((n) => !removed.has(n));
   if (!names.length) {
-    const empty = document.createElement('p');
-    empty.className = 'empty';
-    empty.textContent = 'Search a username above to start a chat.';
-    list.appendChild(empty);
+    list.innerHTML = '<p class="empty">Search a username above to start a chat.</p>';
     return;
   }
   names.sort((a, b) => {
@@ -481,16 +537,16 @@ function open(name) {
   }
   const c = getConvo(name);
   current = name; c.unread = 0; cancelEdit(); exitSelectMode(); clearPendingMedia();
+  saveChats();
   $('app').classList.add('chat');
   chatUI(); renderList(); renderMsgs(); markSeen();
   if (!blocked.has(name)) $('text').focus();
 }
 function chatUI() {
-  const isAI = current === 'ai';
-  const c = convos[current], isBlocked = !isAI && blocked.has(current);
-  $('title').textContent = isAI ? 'Chat AI' : '@' + current;
-  $('sub').textContent = c.typing ? 'typing…' : isAI ? 'AI Assistant · Always online' : isBlocked ? 'blocked' : c.online ? 'online' : c.online === false ? 'offline' : '';
-  $('blockBtn').classList.toggle('hidden', isAI || isBlocked);
+  const c = convos[current], isBlocked = blocked.has(current);
+  $('title').textContent = '@' + current;
+  $('sub').textContent = c.typing ? 'typing…' : isBlocked ? 'blocked' : c.online ? 'online' : c.online === false ? 'offline' : '';
+  $('blockBtn').classList.toggle('hidden', isBlocked);
   $('send').classList.toggle('hidden', isBlocked);
   $('blockedBar').classList.toggle('hidden', !isBlocked);
   $('blockedTxt').textContent = 'You blocked @' + current + '. They can’t reach you.';
@@ -774,14 +830,11 @@ $('deleteSelectedBtn').addEventListener('click', () => {
     cancelText: 'Cancel',
     type: 'danger',
     onConfirm: () => {
-      socket.emit('delete_for_me', { ids }, (res) => {
-        if (!res || !res.ok) {
-          showToast((res && res.error) || 'Could not delete messages.', 'warning');
-          return;
-        }
-        const delSet = new Set(res.deletedIds || ids);
+      socket.emit('delete_for_me', { ids }, () => {
+        const delSet = new Set(ids);
         const c = convos[current];
         if (c) c.msgs = c.msgs.filter((m) => !delSet.has(m.id));
+        saveChats();
         exitSelectMode();
         renderList();
         showToast('Deleted ' + delSet.size + ' message' + (delSet.size > 1 ? 's' : ''));
@@ -800,9 +853,7 @@ function renderMsgs() {
   if (!c.msgs.length) {
     const p = document.createElement('p');
     p.className = 'placeholder';
-    p.textContent = current === 'ai'
-      ? 'Ask Chat AI anything — ideas, coding, translations, or quick answers! ✨'
-      : 'Say hi to @' + current + '.';
+    p.textContent = 'Say hi to @' + current + '.';
     box.appendChild(p);
   }
   c.msgs.forEach((m) => {
@@ -852,9 +903,9 @@ $('send').addEventListener('submit', (e) => {
     const to = current;
     sendTyping(false);
     const id = editing;
-    socket.emit('edit', { id, text }, (res) => {
+    socket.emit('edit', { id, to, text }, (res) => {
       if (!res.ok) { getConvo(to).msgs.push({ sys: true, text: res.error }); }
-      else { const m = findMsg(id); if (m) { m.text = text; m.edited = true; } }
+      else { const m = findMsg(id); if (m) { m.text = text; m.edited = true; } saveChats(); }
       if (current === to) renderMsgs();
     });
     cancelEdit();
@@ -872,7 +923,7 @@ $('send').addEventListener('submit', (e) => {
   sendTyping(false);
   socket.emit('dm', { to, text }, (res) => {
     if (!res.ok) { getConvo(to).msgs.push({ sys: true, text: res.error }); }
-    else addMsg(to, res.msg);
+    else { addMsg(to, res.msg); saveChats(); renderList(); }
     if (current === to) renderMsgs();
   });
   $('text').value = '';
@@ -1017,6 +1068,8 @@ async function uploadAndSendMedia(file, forceType, duration) {
         getConvo(to).msgs.push({ sys: true, text: res.error });
       } else {
         addMsg(to, res.msg);
+        saveChats();
+        renderList();
         if (caption) $('text').value = '';
       }
       if (current === to) renderMsgs();
@@ -1128,6 +1181,7 @@ $('sendRec').addEventListener('click', () => {
 });
 
 function unsendMsg(m) {
+  const peer = current;
   showConfirm({
     title: 'Unsend Message?',
     message: 'This message will be permanently deleted for both of you.',
@@ -1135,7 +1189,12 @@ function unsendMsg(m) {
     cancelText: 'Cancel',
     type: 'danger',
     onConfirm: () => {
-      socket.emit('unsend', m.id, (res) => {
+      socket.emit('unsend', {
+        id: m.id,
+        to: peer,
+        mediaPublicId: m.media && m.media.publicId,
+        mediaResourceType: m.media && m.media.resourceType
+      }, (res) => {
         if (!res.ok) {
           showToast(res.error || 'Could not unsend message.', 'warning');
           return;
@@ -1147,7 +1206,7 @@ function unsendMsg(m) {
   });
 }
 
-function removeLocalMsg(id) {
+function removeLocalMsg(id, skipSave) {
   for (const c of Object.values(convos)) {
     const idx = c.msgs.findIndex((m) => m.id === id);
     if (idx !== -1) {
@@ -1155,6 +1214,7 @@ function removeLocalMsg(id) {
       break;
     }
   }
+  if (!skipSave) saveChats();
   if (current) renderMsgs();
 }
 
@@ -1174,9 +1234,17 @@ $('text').addEventListener('input', () => { if (!editing && $('text').value) sen
 function markSeen() {
   if (!current || document.visibilityState !== 'visible') return;
   const c = convos[current];
-  if (c && c.msgs.some((m) => !m.mine && !m.sys && m.status !== 'seen')) {
-    c.msgs.forEach((m) => { if (!m.mine) m.status = 'seen'; });
-    socket.emit('seen', current);
+  if (!c) return;
+  const unseenIds = [];
+  c.msgs.forEach((m) => {
+    if (!m.mine && !m.sys && m.status !== 'seen') {
+      m.status = 'seen';
+      unseenIds.push(m.id);
+    }
+  });
+  if (unseenIds.length) {
+    saveChats();
+    socket.emit('seen', { from: current, ids: unseenIds });
   }
 }
 document.addEventListener('visibilitychange', markSeen);
@@ -1194,14 +1262,21 @@ socket.on('dm', (m) => {
   const c = convos[m.from]; c.online = true; c.typing = false;
   if (current === m.from) { renderMsgs(); chatUI(); markSeen(); }
   else c.unread++;
+  saveChats();
   renderList();
 });
 socket.on('status', ({ ids, status }) => {
-  ids.forEach((id) => { const m = findMsg(id); if (m && RANK[status] > RANK[m.status]) m.status = status; });
+  let changed = false;
+  ids.forEach((id) => {
+    const m = findMsg(id);
+    if (m && RANK[status] > RANK[m.status]) { m.status = status; changed = true; }
+  });
+  if (changed) saveChats();
   if (current) renderMsgs();
 });
 socket.on('edited', ({ id, text }) => {
-  const m = findMsg(id); if (m) { m.text = text; m.edited = true; }
+  const m = findMsg(id);
+  if (m) { m.text = text; m.edited = true; saveChats(); }
   if (current) renderMsgs();
 });
 const typingTimers = Object.create(null);
@@ -1216,17 +1291,6 @@ socket.on('presence', ({ name, online }) => {
   c.online = online; if (!online) c.typing = false;
   renderList(); if (current === name) chatUI();
 });
-
-// ---- hide chats locally once they pass 24 hours
-setInterval(() => {
-  const cutoff = Date.now() - TTL; let changed = false;
-  for (const c of Object.values(convos)) {
-    const before = c.msgs.length;
-    c.msgs = c.msgs.filter((m) => m.sys || m.ts > cutoff);
-    if (c.msgs.length !== before) changed = true;
-  }
-  if (changed && current) { if (editing && !findMsg(editing)) cancelEdit(); renderMsgs(); }
-}, 15000);
 
 // ---- random username (e.g. swift_tiger_42). Every word is 7 letters or fewer, so a name is never longer than 18 characters.
 const ADJECTIVES = ['swift', 'calm', 'brave', 'bright', 'clever', 'cosmic', 'cool', 'eager', 'fancy', 'gentle', 'happy', 'jolly', 'keen', 'lucky', 'mighty',
