@@ -235,10 +235,11 @@ function join(name, tok, onFail) {
           addMsg(m.from, m);
           if (current !== m.from) getConvo(m.from).unread++;
         } else if (item.event === 'edited' && item.data) {
-          const m = findMsg(item.data.id);
+          const c = convos[item.data.from];
+          const m = c && c.msgs.find((x) => x.id === item.data.id && !x.mine);
           if (m) { m.text = item.data.text; m.edited = true; }
         } else if (item.event === 'unsent' && item.data) {
-          removeLocalMsg(item.data.id, true);
+          removeLocalMsg(item.data.id, true, item.data.from);
         } else if (item.event === 'status' && item.data) {
           (item.data.ids || []).forEach((id) => {
             const m = findMsg(id);
@@ -1206,9 +1207,10 @@ function unsendMsg(m) {
   });
 }
 
-function removeLocalMsg(id, skipSave) {
-  for (const c of Object.values(convos)) {
-    const idx = c.msgs.findIndex((m) => m.id === id);
+function removeLocalMsg(id, skipSave, fromPeer) {
+  const list = fromPeer ? (convos[fromPeer] ? [convos[fromPeer]] : []) : Object.values(convos);
+  for (const c of list) {
+    const idx = c.msgs.findIndex((m) => m.id === id && (!fromPeer || !m.mine));
     if (idx !== -1) {
       c.msgs.splice(idx, 1);
       break;
@@ -1250,8 +1252,8 @@ function markSeen() {
 document.addEventListener('visibilitychange', markSeen);
 
 // ---- live events
-socket.on('unsent', ({ id }) => {
-  removeLocalMsg(id);
+socket.on('unsent', ({ id, from }) => {
+  removeLocalMsg(id, false, from && from !== me ? from : null);
 });
 socket.on('dm', (m) => {
   if (removed.has(m.from)) {
@@ -1274,8 +1276,9 @@ socket.on('status', ({ ids, status }) => {
   if (changed) saveChats();
   if (current) renderMsgs();
 });
-socket.on('edited', ({ id, text }) => {
-  const m = findMsg(id);
+socket.on('edited', ({ id, from, text }) => {
+  const c = from ? convos[from] : null;
+  const m = c ? c.msgs.find((x) => x.id === id && !x.mine) : null;
   if (m) { m.text = text; m.edited = true; saveChats(); }
   if (current) renderMsgs();
 });

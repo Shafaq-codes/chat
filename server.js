@@ -274,7 +274,7 @@ const io = new Server(server, {
     let host = '';
     try { host = new URL(origin).host; } catch (e) { return cb(null, false); }
     const fwdHost = req.headers['x-forwarded-host'];
-    const ok = host === req.headers.host || (fwdHost && host === fwdHost) || ALLOWED_ORIGINS.includes(origin) || origin.endsWith('shafaq.me') || origin.endsWith('.onrender.com');
+    const ok = host === req.headers.host || (fwdHost && host === fwdHost) || ALLOWED_ORIGINS.includes(origin) || host === 'shafaq.me' || host.endsWith('.shafaq.me') || host.endsWith('.onrender.com');
     cb(null, ok);
   },
 });
