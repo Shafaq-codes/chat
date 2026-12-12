@@ -124,6 +124,9 @@ input[type=text]:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(1
 .btn:hover { background: #1d4ed8; }
 #login .btn { width: 100%; margin-top: 12px; background: linear-gradient(135deg, var(--teal), var(--indigo)); }
 .err { color: var(--err); min-height: 1.4em; margin: 8px 0 0; font-size: 14px; }
+.verify-link { margin-top: 14px; text-align: center; font-size: 12.5px; }
+.verify-link a, .note a { color: var(--teal); text-decoration: none; font-weight: 600; }
+.verify-link a:hover, .note a:hover { text-decoration: underline; }
 .captcha { margin-top: 12px; }
 
 /* App Layout */
