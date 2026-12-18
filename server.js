@@ -252,6 +252,13 @@ app.get('/ping', (req, res) => res.status(200).send('pong'));
 app.get('/config.json', (req, res) => res.json({ recaptchaSiteKey: '', mediaEnabled: MEDIA_ON }));
 
 // Direct shareable profile link: https://chat.shafaq.me/<username>
+app.get('/api/profile/:username', (req, res) => {
+  const name = clean(req.params.username);
+  const u = users.get(name);
+  if (!NAME.test(name) || !u) return res.json({ ok: false });
+  res.json({ ok: true, name, displayName: u.displayName || '' });
+});
+
 app.get('/:username', (req, res, next) => {
   const name = clean(req.params.username);
   if (!NAME.test(name)) return next();
@@ -324,7 +331,7 @@ function deleteCloudinaryAsset(media) {
 }
 const persistUser = (name) => {
   const u = users.get(name);
-  if (u) store.saveUser(name, { tokenHash: u.tokenHash.toString('hex'), blocked: [...u.blocked] });
+  if (u) store.saveUser(name, { tokenHash: u.tokenHash.toString('hex'), blocked: [...u.blocked], displayName: u.displayName || '' });
 };
 function limiter(max, windowMs) {
   const hits = new Map();
@@ -435,7 +442,7 @@ io.on('connection', (socket) => {
       }
       if (!newAccountLimit(ip)) return cb({ ok: false, error: 'Too many new accounts from your network today. Try again tomorrow.' });
       issued = crypto.randomBytes(24).toString('hex');
-      rec = { tokenHash: hash(issued), socks: new Set(), blocked: new Set(), ip, talked: new Set() };
+      rec = { tokenHash: hash(issued), socks: new Set(), blocked: new Set(), displayName: '', ip, talked: new Set() };
       users.set(name, rec);
       store.saveAdminLog({ type: 'NEW_USER', detail: `New guest created username: @${name}`, ip, user: name });
     }
@@ -462,10 +469,21 @@ io.on('connection', (socket) => {
     }
 
     const onlinePeers = new Set();
+    const peerNames = {};
     for (const peer of [...rec.talked, ...clientPeers]) {
-      if (isOnline(users.get(peer))) onlinePeers.add(peer);
+      const pu = users.get(peer);
+      if (pu) {
+        if (isOnline(pu)) onlinePeers.add(peer);
+        if (pu.displayName) peerNames[peer] = pu.displayName;
+      }
     }
-    cb({ ok: true, username: name, token: issued, blocked: [...rec.blocked], pending, online: [...onlinePeers] });
+    for (const item of pending) {
+      if (item.event === 'dm' && item.data && item.data.from) {
+        const pu = users.get(item.data.from);
+        if (pu && pu.displayName) peerNames[item.data.from] = pu.displayName;
+      }
+    }
+    cb({ ok: true, username: name, displayName: rec.displayName || '', token: issued, blocked: [...rec.blocked], pending, online: [...onlinePeers], peerNames });
     if (rec.socks.size === 1) announce(name, true);
   });
 
@@ -478,7 +496,7 @@ io.on('connection', (socket) => {
     const results = [];
     for (const [n, u] of users) {
       if (n !== me && n.includes(term) && !u.blocked.has(me) && !mine.blocked.has(n)) {
-        results.push({ name: n, online: isOnline(u) });
+        results.push({ name: n, displayName: u.displayName || '', online: isOnline(u) });
       }
       if (results.length >= 10) break;
     }
@@ -494,7 +512,7 @@ io.on('connection', (socket) => {
     if (!target) return cb({ ok: false, error: 'User @' + name + ' not found or has left.' });
     const self = users.get(me);
     if (target.blocked.has(me)) return cb({ ok: false, error: 'You cannot message @' + name + '.' });
-    cb({ ok: true, name, online: isOnline(target), blocked: self.blocked.has(name) });
+    cb({ ok: true, name, displayName: target.displayName || '', online: isOnline(target), blocked: self.blocked.has(name) });
   });
 
 function sanitizeMedia(raw) {
@@ -538,7 +556,7 @@ function sanitizeMedia(raw) {
                 edited: false, status: delivered ? 'delivered' : 'sent' };
 
     if (!hidden) {
-      deliverOrQueue(to, 'dm', m);
+      deliverOrQueue(to, 'dm', { ...m, senderDisplayName: self.displayName || '' });
     }
     cb({ ok: true, msg: m });
   });
@@ -601,6 +619,23 @@ function sanitizeMedia(raw) {
   on('unblock', (name, cb) => {
     if (!me) return cb({ ok: false });
     users.get(me).blocked.delete(clean(name)); persistUser(me); cb({ ok: true });
+  });
+
+  on('set_display_name', (p, cb) => {
+    if (!me) return cb({ ok: false, error: 'Pick a username first.' });
+    const displayName = str(typeof p === 'string' ? p : p && p.displayName, 30).trim();
+    const rec = users.get(me);
+    if (!rec) return cb({ ok: false, error: 'Session not found.' });
+    rec.displayName = displayName;
+    persistUser(me);
+    for (const [pName, pr] of users) {
+      if (pName !== me && (rec.talked.has(pName) || pr.talked.has(me))) {
+        if (!rec.blocked.has(pName) && !pr.blocked.has(me)) {
+          deliverOrQueue(pName, 'peer_profile_updated', { name: me, displayName });
+        }
+      }
+    }
+    cb({ ok: true, displayName });
   });
 
   on('rename', (p, cb) => {
@@ -683,7 +718,7 @@ process.on('unhandledRejection', (e) => console.error('unhandled:', e && e.messa
     await store.init();
     const data = await store.loadAll();
     for (const u of data.users) {
-      users.set(u.id, { tokenHash: Buffer.from(u.tokenHash, 'hex'), socks: new Set(), blocked: new Set(u.blocked || []), ip: '', talked: new Set() });
+      users.set(u.id, { tokenHash: Buffer.from(u.tokenHash, 'hex'), socks: new Set(), blocked: new Set(u.blocked || []), displayName: u.displayName || '', ip: '', talked: new Set() });
     }
     for (const n of data.retired) retired.add(n);
     server.listen(PORT, () => {

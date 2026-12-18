@@ -42,7 +42,7 @@ function mongoStore(uri) {
       ]);
       return { users: users.map(strip), retired: retired.map((d) => d._id) };
     },
-    saveUser: guard((name, u) => col('users').updateOne({ _id: name }, { $set: { tokenHash: u.tokenHash, blocked: u.blocked } }, { upsert: true })),
+    saveUser: guard((name, u) => col('users').updateOne({ _id: name }, { $set: { tokenHash: u.tokenHash, blocked: u.blocked, displayName: u.displayName || '' } }, { upsert: true })),
     deleteUser: guard((name) => col('users').deleteOne({ _id: name })),
     saveRetired: guard((name) => col('retired').replaceOne({ _id: name }, { _id: name }, { upsert: true })),
     deleteRetired: guard((name) => col('retired').deleteOne({ _id: name })),

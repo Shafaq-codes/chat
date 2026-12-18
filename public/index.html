@@ -61,7 +61,7 @@
     <div class="me">
       <div>
         <span id="meName"></span>
-        <small>Others find you by this username.</small>
+        <small id="meSub">Others find you by this username.</small>
       </div>
       <div class="settings-wrap">
         <button class="settings-btn" id="settingsBtn" type="button" title="Settings" aria-label="Settings" aria-expanded="false">
@@ -71,6 +71,10 @@
           </svg>
         </button>
         <div id="settingsMenu" class="settings-menu hidden" role="menu">
+          <button type="button" class="settings-item" id="menuDisplayName" role="menuitem">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+            <span>Edit Name</span>
+          </button>
           <button type="button" class="settings-item" id="menuEditName" role="menuitem">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
             <span>Edit Username</span>

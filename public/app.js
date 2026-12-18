@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id);
 let TTL = 24 * 60 * 60 * 1000;   // the server tells us the real value when we join
 const RANK = { sent: 0, delivered: 1, seen: 2 };
 const convos = Object.create(null);      // username -> { msgs, unread, online, typing }
-let me = null, token = null, current = null, editing = null, blocked = new Set();
+let me = null, myDisplayName = '', token = null, current = null, editing = null, blocked = new Set();
 let pinned = new Set(), removed = new Set();
 
 // ---- direct profile link (/username)
@@ -186,6 +186,21 @@ if (!saved()) {
   }
 }
 
+function displayOf(name) {
+  const c = convos[name];
+  return (c && c.displayName) ? c.displayName : ('@' + name);
+}
+function renderMeHeader() {
+  if (!$('meName')) return;
+  if (myDisplayName) {
+    $('meName').textContent = myDisplayName;
+    if ($('meSub')) $('meSub').innerHTML = '<span class="me-handle">@' + me + '</span><span class="me-hint">Others find you by this username.</span>';
+  } else {
+    $('meName').textContent = '@' + me;
+    if ($('meSub')) $('meSub').textContent = 'Others find you by this username.';
+  }
+}
+
 // ---- browser-only chat persistence (stays forever until Leave or clearing site data)
 function chatStorageKey(name) { return 'gc_chats_' + (name || me || 'guest'); }
 function loadChats(name) {
@@ -201,7 +216,8 @@ function saveChats() {
     for (const [peer, c] of Object.entries(convos)) {
       out[peer] = {
         msgs: (c.msgs || []).filter((m) => !m.sys),
-        unread: c.unread || 0
+        unread: c.unread || 0,
+        displayName: c.displayName || ''
       };
     }
     localStorage.setItem(chatStorageKey(me), JSON.stringify(out));
@@ -226,7 +242,7 @@ function join(name, tok, onFail) {
       hideSplash();
       return onFail(res.error);
     }
-    me = res.username; token = res.token || tok; blocked = new Set(res.blocked);
+    me = res.username; myDisplayName = res.displayName || ''; token = res.token || tok; blocked = new Set(res.blocked);
     pinned = new Set(loadPinned());
     removed = new Set(loadRemoved());
     save({ name: me, token });
@@ -238,6 +254,7 @@ function join(name, tok, onFail) {
       convos[peer] = {
         msgs: Array.isArray(data.msgs) ? data.msgs : [],
         unread: data.unread || 0,
+        displayName: data.displayName || '',
         online: false,
         typing: false
       };
@@ -269,8 +286,13 @@ function join(name, tok, onFail) {
     }
 
     res.online.forEach((n) => { getConvo(n).online = true; });
+    if (res.peerNames) {
+      for (const [p, dn] of Object.entries(res.peerNames)) {
+        if (convos[p]) convos[p].displayName = dn;
+      }
+    }
     saveChats();
-    $('meName').textContent = '@' + me;
+    renderMeHeader();
     hideSplash();
     document.documentElement.classList.remove('has-invite');
     $('login').classList.add('hidden');
@@ -288,6 +310,7 @@ function join(name, tok, onFail) {
         socket.emit('lookup', target, (r) => {
           if (r && r.ok && !r.self) {
             getConvo(r.name).online = r.online;
+            if (r.displayName !== undefined) getConvo(r.name).displayName = r.displayName || '';
             if (removed.has(r.name)) { removed.delete(r.name); saveRemoved(); }
             open(r.name);
           } else if (r && !r.ok) {
@@ -412,7 +435,8 @@ function showRenameModal() {
       savePinned();
       saveRemoved();
       saveChats();
-      $('meName').textContent = '@' + me;
+      $('meName').textContent = '';
+      renderMeHeader();
       renderList();
       close();
       showToast('Username changed to @' + me, 'success');
@@ -467,6 +491,21 @@ function showInviteUsernameModal(targetUser) {
   const rndBtn = overlay.querySelector('#inviteRandomBtn');
   const form = overlay.querySelector('#inviteForm');
 
+  fetch('/api/profile/' + encodeURIComponent(targetUser)).then((r) => r.json()).then((d) => {
+    if (d && d.ok && d.displayName) {
+      const label = d.displayName;
+      const titleEl = overlay.querySelector('.modal-title');
+      if (titleEl) titleEl.textContent = 'Create a username to chat with ' + label;
+      $('title').textContent = label;
+      $('msgs').innerHTML = '<p class="placeholder">Say hi to ' + label.replace(/[<>&]/g, '') + '.</p>';
+      const listEl = $('list');
+      if (listEl) {
+        const nameSpan = listEl.querySelector('.n');
+        if (nameSpan) nameSpan.textContent = label;
+      }
+    }
+  }).catch(() => {});
+
   rndBtn.onclick = () => {
     inp.value = randomName();
     errEl.textContent = '';
@@ -481,7 +520,7 @@ function showInviteUsernameModal(targetUser) {
   };
   requestAnimationFrame(() => inp.focus());
 }
-function getConvo(n) { return convos[n] || (convos[n] = { msgs: [], unread: 0, online: null, typing: false }); }
+function getConvo(n) { return convos[n] || (convos[n] = { msgs: [], unread: 0, displayName: '', online: null, typing: false }); }
 function addMsg(peer, m) {
   const list = getConvo(peer).msgs;
   if (list.some((x) => x.id === m.id)) return;
@@ -573,7 +612,66 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeSettingsMenu();
 });
 
+if ($('menuDisplayName')) $('menuDisplayName').addEventListener('click', () => { closeSettingsMenu(); showDisplayNameModal(); });
 if ($('menuEditName')) $('menuEditName').addEventListener('click', () => { closeSettingsMenu(); showRenameModal(); });
+
+function showDisplayNameModal() {
+  if (!me) return;
+  let overlay = $('modalOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'modalOverlay';
+    overlay.className = 'modal-overlay';
+    document.body.appendChild(overlay);
+  }
+  overlay.innerHTML = `
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-icon-wrap info">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+      </div>
+      <h3 class="modal-title">Edit Name</h3>
+      <p class="modal-desc">Set a display name (multiple people can share the same name). Leave blank to show @${me} instead.</p>
+      <div class="share-link-box">
+        <input type="text" id="displayNameInput" value="" maxlength="30" autocomplete="off" placeholder="e.g. Shafaq">
+      </div>
+      <div class="modal-actions">
+        <button class="modal-btn cancel" id="dnCancelBtn">Cancel</button>
+        <button class="modal-btn confirm-info" id="dnSaveBtn">Save</button>
+      </div>
+    </div>
+  `;
+  const inp = overlay.querySelector('#displayNameInput');
+  inp.value = myDisplayName || '';
+  const saveBtn = overlay.querySelector('#dnSaveBtn');
+  const close = () => { overlay.classList.remove('open'); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => {
+    if (e.key === 'Escape') close();
+    if (e.key === 'Enter') saveBtn.click();
+  };
+  overlay.querySelector('#dnCancelBtn').onclick = close;
+  overlay.onclick = (e) => { if (e.target === overlay) close(); };
+  saveBtn.onclick = () => {
+    const val = inp.value.trim().slice(0, 30);
+    saveBtn.disabled = true;
+    socket.emit('set_display_name', { displayName: val }, (res) => {
+      saveBtn.disabled = false;
+      if (!res || !res.ok) {
+        showToast((res && res.error) || 'Could not update name.', 'warning');
+        return;
+      }
+      myDisplayName = res.displayName || '';
+      renderMeHeader();
+      close();
+      showToast(myDisplayName ? ('Name updated to ' + myDisplayName) : 'Display name cleared', 'success');
+    });
+  };
+  document.addEventListener('keydown', onKey);
+  requestAnimationFrame(() => {
+    overlay.classList.add('open');
+    inp.focus();
+    inp.select();
+  });
+}
 if ($('menuBlocked')) $('menuBlocked').addEventListener('click', () => { closeSettingsMenu(); showBlockedModal(); });
 if ($('menuShare')) $('menuShare').addEventListener('click', () => { closeSettingsMenu(); showShareModal(); });
 if ($('menuLogout')) $('menuLogout').addEventListener('click', () => { closeSettingsMenu(); triggerLogout(); });
@@ -677,7 +775,9 @@ function renderResults(q, items) {
   items.forEach((item) => {
     const n = typeof item === 'string' ? item : item.name;
     const isOn = typeof item === 'string' ? true : !!item.online;
+    const dn = typeof item === 'string' ? '' : (item.displayName || '');
     getConvo(n).online = isOn;
+    getConvo(n).displayName = dn;
     box.appendChild(row(n, () => {
       if (removed.has(n)) { removed.delete(n); saveRemoved(); }
       open(n); $('q').value = ''; box.innerHTML = '';
@@ -698,7 +798,7 @@ function row(name, onClick, isSearchResult = false) {
 
   const n = document.createElement('span');
   n.className = 'n';
-  n.textContent = '@' + name;
+  n.textContent = isSearchResult && c && c.displayName ? `${c.displayName} (@${name})` : displayOf(name);
 
   b.append(dot, n);
 
@@ -800,12 +900,12 @@ function open(name) {
 }
 function chatUI() {
   const c = convos[current], isBlocked = blocked.has(current);
-  $('title').textContent = '@' + current;
+  $('title').textContent = displayOf(current);
   $('sub').textContent = c.typing ? 'typing…' : isBlocked ? 'blocked' : c.online ? 'online' : c.online === false ? 'offline' : '';
   $('blockBtn').classList.toggle('hidden', isBlocked);
   $('send').classList.toggle('hidden', isBlocked);
   $('blockedBar').classList.toggle('hidden', !isBlocked);
-  $('blockedTxt').textContent = 'You blocked @' + current + '. They can’t reach you.';
+  $('blockedTxt').textContent = 'You blocked ' + displayOf(current) + '. They can’t reach you.';
 }
 $('back').addEventListener('click', () => { $('app').classList.remove('chat'); current = null; cancelEdit(); exitSelectMode(); clearPendingMedia(); renderList(); });
 $('blockBtn').addEventListener('click', () => {
@@ -1109,7 +1209,7 @@ function renderMsgs() {
   if (!c.msgs.length) {
     const p = document.createElement('p');
     p.className = 'placeholder';
-    p.textContent = 'Say hi to @' + current + '.';
+    p.textContent = 'Say hi to ' + displayOf(current) + '.';
     box.appendChild(p);
   }
   c.msgs.forEach((m) => {
@@ -1517,6 +1617,7 @@ socket.on('dm', (m) => {
   }
   addMsg(m.from, m);
   const c = convos[m.from]; c.online = true; c.typing = false;
+  if (m.senderDisplayName !== undefined) c.displayName = m.senderDisplayName || '';
   if (current === m.from) { renderMsgs(); chatUI(); markSeen(); }
   else c.unread++;
   saveChats();
@@ -1575,6 +1676,14 @@ function applyPeerRename(oldName, newName, skipRender) {
 
 socket.on('peer_renamed', ({ oldName, newName }) => {
   applyPeerRename(oldName, newName, false);
+});
+
+socket.on('peer_profile_updated', ({ name, displayName }) => {
+  if (!name || !convos[name]) return;
+  convos[name].displayName = displayName || '';
+  saveChats();
+  renderList();
+  if (current === name) chatUI();
 });
 
 // ---- random username (e.g. swift_tiger_42). Every word is 7 letters or fewer, so a name is never longer than 18 characters.
