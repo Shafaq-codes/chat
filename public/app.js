@@ -1,5 +1,18 @@
 const socket = io();
 const $ = (id) => document.getElementById(id);
+
+// Keep chat header pinned when mobile keyboard opens
+if (window.visualViewport) {
+  const syncViewport = () => {
+    document.documentElement.style.setProperty('--vvh', window.visualViewport.height + 'px');
+    if (window.scrollY !== 0) window.scrollTo(0, 0);
+    const box = $('msgs');
+    if (box && current) box.scrollTop = box.scrollHeight;
+  };
+  window.visualViewport.addEventListener('resize', syncViewport);
+  window.visualViewport.addEventListener('scroll', syncViewport);
+  syncViewport();
+}
 let TTL = 24 * 60 * 60 * 1000;   // the server tells us the real value when we join
 const RANK = { sent: 0, delivered: 1, seen: 2 };
 const convos = Object.create(null);      // username -> { msgs, unread, online, typing }
@@ -902,17 +915,74 @@ function chatUI() {
   const c = convos[current], isBlocked = blocked.has(current);
   $('title').textContent = displayOf(current);
   $('sub').textContent = c.typing ? 'typing…' : isBlocked ? 'blocked' : c.online ? 'online' : c.online === false ? 'offline' : '';
-  $('blockBtn').classList.toggle('hidden', isBlocked);
+  if ($('chatMenuWrap')) $('chatMenuWrap').classList.remove('hidden');
+  if ($('chatMenuName')) $('chatMenuName').textContent = c.displayName || ('@' + current);
+  if ($('chatMenuHandle')) $('chatMenuHandle').textContent = '@' + current;
+  if ($('blockBtnLabel')) $('blockBtnLabel').textContent = isBlocked ? 'Unblock User' : 'Block User';
   $('send').classList.toggle('hidden', isBlocked);
   $('blockedBar').classList.toggle('hidden', !isBlocked);
   $('blockedTxt').textContent = 'You blocked ' + displayOf(current) + '. They can’t reach you.';
 }
-$('back').addEventListener('click', () => { $('app').classList.remove('chat'); current = null; cancelEdit(); exitSelectMode(); clearPendingMedia(); renderList(); });
+$('back').addEventListener('click', () => {
+  $('app').classList.remove('chat');
+  current = null;
+  if ($('chatMenuWrap')) $('chatMenuWrap').classList.add('hidden');
+  closeChatMenu();
+  cancelEdit();
+  exitSelectMode();
+  clearPendingMedia();
+  renderList();
+});
+
+function closeChatMenu() {
+  const m = $('chatMenu'), b = $('chatMenuBtn');
+  if (m) m.classList.add('hidden');
+  if (b) b.setAttribute('aria-expanded', 'false');
+}
+if ($('chatMenuBtn')) {
+  $('chatMenuBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const m = $('chatMenu');
+    const isHidden = m.classList.contains('hidden');
+    m.classList.toggle('hidden', !isHidden);
+    $('chatMenuBtn').setAttribute('aria-expanded', String(isHidden));
+  });
+}
+document.addEventListener('click', (e) => {
+  const m = $('chatMenu'), b = $('chatMenuBtn');
+  if (m && !m.classList.contains('hidden') && !m.contains(e.target) && e.target !== b && !b.contains(e.target)) {
+    closeChatMenu();
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeChatMenu();
+});
+
+if ($('chatCopyLinkBtn')) {
+  $('chatCopyLinkBtn').addEventListener('click', async () => {
+    closeChatMenu();
+    if (!current) return;
+    const url = window.location.origin + '/' + current;
+    try { await navigator.clipboard.writeText(url); } catch (e) {}
+    showToast('Copied ' + displayOf(current) + ' profile link!', 'success');
+  });
+}
+
 $('blockBtn').addEventListener('click', () => {
+  closeChatMenu();
   if (!current) return;
+  if (blocked.has(current)) {
+    socket.emit('unblock', current, () => {
+      blocked.delete(current);
+      chatUI();
+      $('text').focus();
+      showToast('Unblocked ' + displayOf(current));
+    });
+    return;
+  }
   showConfirm({
     title: 'Block User?',
-    message: 'Block @' + current + '? You won’t receive any messages from them.',
+    message: 'Block ' + displayOf(current) + '? You won’t receive any messages from them.',
     confirmText: 'Block',
     cancelText: 'Cancel',
     type: 'danger',
@@ -920,11 +990,24 @@ $('blockBtn').addEventListener('click', () => {
       socket.emit('block', current, () => {
         blocked.add(current);
         chatUI();
-        showToast('Blocked @' + current);
+        showToast('Blocked ' + displayOf(current));
       });
     }
   });
 });
+
+// ---- Dismissible GitHub / privacy note banner
+try {
+  if (localStorage.getItem('gc_hide_note') === '1' && $('privacyNote')) {
+    $('privacyNote').classList.add('hidden');
+  }
+} catch (e) {}
+if ($('closeNoteBtn')) {
+  $('closeNoteBtn').addEventListener('click', () => {
+    if ($('privacyNote')) $('privacyNote').classList.add('hidden');
+    try { localStorage.setItem('gc_hide_note', '1'); } catch (e) {}
+  });
+}
 $('unblockBtn').addEventListener('click', () => {
   socket.emit('unblock', current, () => { blocked.delete(current); chatUI(); $('text').focus(); });
 });
@@ -1267,11 +1350,13 @@ $('send').addEventListener('submit', (e) => {
     cancelEdit();
     return;
   }
-  if (pendingMedia) {
-    const file = pendingMedia;
+  if (pendingFiles.length) {
+    const files = pendingFiles.slice();
+    const caption = text;
     clearPendingMedia();
+    $('text').value = '';
     sendTyping(false);
-    uploadAndSendMedia(file);
+    uploadAndSendAllMedia(files, caption);
     return;
   }
   if (!text) return;
@@ -1285,49 +1370,92 @@ $('send').addEventListener('submit', (e) => {
   $('text').value = '';
 });
 
-// ---- Media Sharing & Voice Notes (Cloudinary)
-let mediaUploading = false, pendingMedia = null, pendingPreviewUrl = null;
+// ---- Media Sharing (Multiple Photos/Videos/Files via Cloudinary)
+let mediaUploading = false, pendingFiles = [], pendingPreviewUrls = [];
+const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
+
 function clearPendingMedia() {
-  pendingMedia = null;
-  if (pendingPreviewUrl) {
-    URL.revokeObjectURL(pendingPreviewUrl);
-    pendingPreviewUrl = null;
-  }
+  pendingFiles = [];
+  pendingPreviewUrls.forEach((u) => URL.revokeObjectURL(u));
+  pendingPreviewUrls = [];
   if ($('mediaPreviewBar')) $('mediaPreviewBar').classList.add('hidden');
   if ($('mediaPreviewThumb')) $('mediaPreviewThumb').innerHTML = '';
 }
 
-function stageMedia(file) {
-  if (!current || mediaUploading) return;
-  if (file.size > 25 * 1024 * 1024) {
-    showToast('File too large. Maximum size is 25 MB.', 'warning');
+function renderPendingMedia() {
+  pendingPreviewUrls.forEach((u) => URL.revokeObjectURL(u));
+  pendingPreviewUrls = [];
+  const thumb = $('mediaPreviewThumb');
+  if (!thumb) return;
+  thumb.innerHTML = '';
+  if (!pendingFiles.length) {
+    if ($('mediaPreviewBar')) $('mediaPreviewBar').classList.add('hidden');
     return;
   }
-  clearPendingMedia();
-  pendingMedia = file;
-  const thumb = $('mediaPreviewThumb');
-  thumb.innerHTML = '';
-  if (file.type.startsWith('image/')) {
-    pendingPreviewUrl = URL.createObjectURL(file);
-    const img = document.createElement('img');
-    img.src = pendingPreviewUrl;
-    img.alt = 'Preview';
-    thumb.appendChild(img);
-  } else if (file.type.startsWith('video/')) {
-    pendingPreviewUrl = URL.createObjectURL(file);
-    const vid = document.createElement('video');
-    vid.src = pendingPreviewUrl;
-    vid.muted = true;
-    thumb.appendChild(vid);
-  } else if (file.type.startsWith('audio/')) {
-    thumb.textContent = '🎵';
-  } else {
-    thumb.textContent = '📎';
-  }
-  $('mediaPreviewName').textContent = file.name || 'Pasted image';
-  $('mediaPreviewSize').textContent = formatBytes(file.size) + ' · Ready to send';
+
+  let totalBytes = 0;
+  pendingFiles.forEach((file, idx) => {
+    totalBytes += file.size;
+    const item = document.createElement('div');
+    item.className = 'preview-item';
+    if (file.type.startsWith('image/')) {
+      const u = URL.createObjectURL(file);
+      pendingPreviewUrls.push(u);
+      const img = document.createElement('img');
+      img.src = u;
+      img.alt = file.name || 'Preview';
+      item.appendChild(img);
+    } else if (file.type.startsWith('video/')) {
+      const u = URL.createObjectURL(file);
+      pendingPreviewUrls.push(u);
+      const vid = document.createElement('video');
+      vid.src = u;
+      vid.muted = true;
+      item.appendChild(vid);
+    } else if (file.type.startsWith('audio/')) {
+      item.textContent = '🎵';
+    } else {
+      item.textContent = '📎';
+    }
+    const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'preview-item-rm';
+    rm.textContent = '×';
+    rm.title = 'Remove';
+    rm.addEventListener('click', (e) => {
+      e.stopPropagation();
+      pendingFiles.splice(idx, 1);
+      renderPendingMedia();
+    });
+    item.appendChild(rm);
+    thumb.appendChild(item);
+  });
+
+  $('mediaPreviewName').textContent = pendingFiles.length === 1
+    ? (pendingFiles[0].name || 'Attachment')
+    : `${pendingFiles.length} files selected`;
+  $('mediaPreviewSize').textContent = formatBytes(totalBytes) + ' · Ready to send';
   $('mediaPreviewBar').classList.remove('hidden');
   $('text').focus();
+}
+
+function stageMedia(fileOrList) {
+  if (!current || mediaUploading) return;
+  const incoming = fileOrList instanceof File ? [fileOrList] : Array.from(fileOrList || []);
+  if (!incoming.length) return;
+
+  const next = pendingFiles.concat(incoming);
+  if (next.length > 10) {
+    showToast('You can send up to 10 files at once.', 'warning');
+    return;
+  }
+  const totalBytes = next.reduce((sum, f) => sum + f.size, 0);
+  if (totalBytes > MAX_MEDIA_BYTES) {
+    showToast('Total size exceeds 25 MB limit.', 'warning');
+    return;
+  }
+  pendingFiles = next;
+  renderPendingMedia();
 }
 
 $('clearMediaBtn').addEventListener('click', clearPendingMedia);
@@ -1350,86 +1478,81 @@ document.addEventListener('paste', (e) => {
     }
   }
 });
-async function uploadAndSendMedia(file, forceType, duration) {
-  if (!current || mediaUploading) return;
-  if (file.size > 25 * 1024 * 1024) {
-    showToast('File too large. Maximum size is 25 MB.', 'warning');
-    return;
-  }
+async function uploadAndSendAllMedia(files, caption) {
+  if (!current || mediaUploading || !files.length) return;
   const to = current;
-  const caption = $('text').value.trim();
   mediaUploading = true;
   $('uploadBar').classList.remove('hidden');
   $('uploadTxt').textContent = 'Preparing upload…';
 
   try {
-    const signRes = await fetch('/api/upload-sign', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: me, token })
-    });
-    const signData = await signRes.json();
-    if (!signData.ok) {
-      showToast(signData.error || 'Media upload unavailable.', 'warning');
-      return;
-    }
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const label = files.length > 1 ? `(${i + 1}/${files.length}) ` : '';
+      $('uploadTxt').textContent = `Uploading ${label}0%`;
 
-    const fd = new FormData();
-    fd.append('file', file);
-    fd.append('api_key', signData.apiKey);
-    fd.append('timestamp', String(signData.timestamp));
-    fd.append('signature', signData.signature);
-    fd.append('folder', signData.folder);
+      const signRes = await fetch('/api/upload-sign', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: me, token })
+      });
+      const signData = await signRes.json();
+      if (!signData.ok) {
+        showToast(signData.error || 'Media upload unavailable.', 'warning');
+        return;
+      }
 
-    const cloudRes = await new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', `https://api.cloudinary.com/v1_1/${signData.cloudName}/auto/upload`);
-      xhr.upload.onprogress = (ev) => {
-        if (ev.lengthComputable) {
-          const pct = Math.round((ev.loaded / ev.total) * 100);
-          $('uploadTxt').textContent = `Uploading… ${pct}%`;
-        }
-      };
-      xhr.onload = () => {
-        try {
-          const j = JSON.parse(xhr.responseText);
-          if (xhr.status >= 200 && xhr.status < 300 && j.secure_url) resolve(j);
-          else reject(new Error((j.error && j.error.message) || 'Upload failed'));
-        } catch (err) { reject(err); }
-      };
-      xhr.onerror = () => reject(new Error('Network error during upload'));
-      xhr.send(fd);
-    });
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('api_key', signData.apiKey);
+      fd.append('timestamp', String(signData.timestamp));
+      fd.append('signature', signData.signature);
+      fd.append('folder', signData.folder);
 
-    let detectedType = forceType;
-    if (!detectedType) {
+      const cloudRes = await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', `https://api.cloudinary.com/v1_1/${signData.cloudName}/auto/upload`);
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable) {
+            const pct = Math.round((ev.loaded / ev.total) * 100);
+            $('uploadTxt').textContent = `Uploading ${label}${pct}%`;
+          }
+        };
+        xhr.onload = () => {
+          try {
+            const j = JSON.parse(xhr.responseText);
+            if (xhr.status >= 200 && xhr.status < 300 && j.secure_url) resolve(j);
+            else reject(new Error((j.error && j.error.message) || 'Upload failed'));
+          } catch (err) { reject(err); }
+        };
+        xhr.onerror = () => reject(new Error('Network error during upload'));
+        xhr.send(fd);
+      });
+
+      let detectedType = 'file';
       if (file.type.startsWith('image/')) detectedType = 'image';
       else if (file.type.startsWith('video/')) detectedType = 'video';
       else if (file.type.startsWith('audio/')) detectedType = 'audio';
-      else detectedType = 'file';
+
+      const mediaObj = {
+        url: cloudRes.secure_url,
+        type: detectedType,
+        name: file.name || 'file',
+        size: file.size,
+        publicId: cloudRes.public_id,
+        resourceType: cloudRes.resource_type || 'auto'
+      };
+
+      const msgText = i === files.length - 1 ? (caption || '') : '';
+      await new Promise((resolve) => {
+        socket.emit('dm', { to, text: msgText, media: mediaObj }, (res) => {
+          if (!res.ok) getConvo(to).msgs.push({ sys: true, text: res.error });
+          else { addMsg(to, res.msg); saveChats(); renderList(); }
+          if (current === to) renderMsgs();
+          resolve();
+        });
+      });
     }
-
-    const mediaObj = {
-      url: cloudRes.secure_url,
-      type: detectedType,
-      name: file.name || (detectedType === 'audio' ? 'Voice Note' : 'file'),
-      size: file.size,
-      duration: typeof duration === 'number' ? duration : undefined,
-      publicId: cloudRes.public_id,
-      resourceType: cloudRes.resource_type || 'auto'
-    };
-
-    socket.emit('dm', { to, text: caption, media: mediaObj }, (res) => {
-      if (!res.ok) {
-        getConvo(to).msgs.push({ sys: true, text: res.error });
-      } else {
-        addMsg(to, res.msg);
-        saveChats();
-        renderList();
-        if (caption) $('text').value = '';
-      }
-      if (current === to) renderMsgs();
-    });
   } catch (err) {
     showToast(err.message || 'Could not upload media.', 'warning');
   } finally {
@@ -1444,96 +1567,7 @@ $('attachBtn').addEventListener('click', () => {
   $('mediaInput').click();
 });
 $('mediaInput').addEventListener('change', (e) => {
-  const file = e.target.files && e.target.files[0];
-  if (file) stageMedia(file);
-});
-
-// ---- Voice Message Recorder
-let mediaRecorder = null, recChunks = [], recStream = null, recTimerInt = null, recSeconds = 0, recAction = null;
-function stopRecordingCleanup() {
-  clearInterval(recTimerInt);
-  if (recStream) {
-    recStream.getTracks().forEach((t) => t.stop());
-    recStream = null;
-  }
-  mediaRecorder = null;
-  $('recordBar').classList.add('hidden');
-  $('micBtn').classList.remove('recording');
-}
-
-$('micBtn').addEventListener('click', async () => {
-  if (!current || mediaUploading) return;
-  if (mediaRecorder && mediaRecorder.state === 'recording') {
-    recAction = 'send';
-    mediaRecorder.stop();
-    return;
-  }
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
-    showToast('Voice recording is not supported in this browser.', 'warning');
-    return;
-  }
-  try {
-    recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-      ? 'audio/webm;codecs=opus'
-      : MediaRecorder.isTypeSupported('audio/webm')
-        ? 'audio/webm'
-        : MediaRecorder.isTypeSupported('audio/mp4')
-          ? 'audio/mp4'
-          : '';
-    mediaRecorder = mimeType ? new MediaRecorder(recStream, { mimeType }) : new MediaRecorder(recStream);
-    recChunks = [];
-    recSeconds = 0;
-    recAction = null;
-    $('recTimer').textContent = '0:00';
-    $('recordBar').classList.remove('hidden');
-    $('micBtn').classList.add('recording');
-
-    recTimerInt = setInterval(() => {
-      recSeconds++;
-      $('recTimer').textContent = Math.floor(recSeconds / 60) + ':' + String(recSeconds % 60).padStart(2, '0');
-      if (recSeconds >= 180 && mediaRecorder && mediaRecorder.state === 'recording') {
-        recAction = 'send';
-        mediaRecorder.stop();
-      }
-    }, 1000);
-
-    mediaRecorder.ondataavailable = (ev) => {
-      if (ev.data && ev.data.size > 0) recChunks.push(ev.data);
-    };
-    mediaRecorder.onstop = () => {
-      const action = recAction;
-      const dur = recSeconds;
-      const type = (mediaRecorder && mediaRecorder.mimeType) || 'audio/webm';
-      const chunks = recChunks.slice();
-      stopRecordingCleanup();
-      if (action === 'send' && chunks.length) {
-        const ext = type.includes('mp4') ? 'm4a' : 'webm';
-        const blob = new Blob(chunks, { type });
-        const file = new File([blob], `voice_${Date.now()}.${ext}`, { type });
-        uploadAndSendMedia(file, 'audio', dur);
-      }
-    };
-    mediaRecorder.start(250);
-  } catch (err) {
-    stopRecordingCleanup();
-    showToast('Microphone permission denied or unavailable.', 'warning');
-  }
-});
-
-$('cancelRec').addEventListener('click', () => {
-  if (mediaRecorder && mediaRecorder.state === 'recording') {
-    recAction = 'cancel';
-    mediaRecorder.stop();
-  } else {
-    stopRecordingCleanup();
-  }
-});
-$('sendRec').addEventListener('click', () => {
-  if (mediaRecorder && mediaRecorder.state === 'recording') {
-    recAction = 'send';
-    mediaRecorder.stop();
-  }
+  if (e.target.files && e.target.files.length) stageMedia(e.target.files);
 });
 
 function unsendMsg(m) {
@@ -1586,6 +1620,12 @@ function sendTyping(on) {
   } else if (lastTyping) { socket.emit('typing', { to: current, typing: false }); lastTyping = 0; }
 }
 $('text').addEventListener('input', () => { if (!editing && $('text').value) sendTyping(true); else sendTyping(false); });
+$('text').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    $('send').requestSubmit ? $('send').requestSubmit() : $('send').dispatchEvent(new Event('submit', { cancelable: true }));
+  }
+});
 
 // ---- seen
 function markSeen() {
@@ -1699,83 +1739,3 @@ function randomName() { return ADJECTIVES[rnd(ADJECTIVES.length)] + '_' + NOUNS[
 $('randomName').addEventListener('click', () => {
   $('uname').value = randomName(); $('loginErr').textContent = ''; $('uname').focus(); $('uname').select();
 });
-
-// ---- emoji picker
-const EMOJI_CATEGORIES = {
-  smileys: ['😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣', '😊', '😇', '🙂', '😉', '😌', '😍', '🥰', '😘', '😋', '😛', '😜', '🤪', '😎', '🥳', '😏', '😒', '🥺', '😢', '😭', '😤', '😡', '🤯', '😱', '🤫', '🥱', '😴', '🤤'],
-  gestures: ['👍', '👎', '👌', '✌️', '🤞', '🫰', '🤙', '🤝', '👏', '🙌', '🫶', '🙏', '💪', '🫡', '👋', '👊', '✊', '✋', '🤚', '👈', '👉', '👆', '👇', '🖕', '💅', '✨', '🔥', '💯', '💥', '⚡'],
-  hearts: ['❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💖', '💗', '💓', '💞', '💕', '💌', '💘', '💝', '💟', '💔', '❤️‍🔥', '❤️‍🩹', '💋', '🫂', '🌹', '💐', '🌸'],
-  fun: ['🎉', '🎊', '🎈', '🎂', '🎁', '🏆', '🥇', '👑', '💎', '🚀', '⭐', '🌟', '🍿', '🍕', '🍔', '🍟', '🍻', '☕', '🍦', '🍫', '🍩', '🎮', '🎲', '🎯', '🎸', '⚽', '🏀', '🔥', '👀', '💀']
-};
-
-function initEmojiPicker() {
-  const picker = $('emojiPicker');
-  const btn = $('emojiBtn');
-  const grid = $('emojiGrid');
-  const tabs = $('emojiTabs');
-  if (!picker || !btn || !grid) return;
-
-  function renderCategory(cat) {
-    grid.innerHTML = '';
-    const list = EMOJI_CATEGORIES[cat] || EMOJI_CATEGORIES.smileys;
-    list.forEach((emoji) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'emoji-item';
-      b.textContent = emoji;
-      b.addEventListener('click', (e) => {
-        e.stopPropagation();
-        insertEmoji(emoji);
-      });
-      grid.appendChild(b);
-    });
-  }
-
-  function insertEmoji(emoji) {
-    const input = $('text');
-    if (!input) return;
-    const start = input.selectionStart || input.value.length;
-    const end = input.selectionEnd || input.value.length;
-    const val = input.value;
-    input.value = val.substring(0, start) + emoji + val.substring(end);
-    input.focus();
-    input.selectionStart = input.selectionEnd = start + emoji.length;
-    input.dispatchEvent(new Event('input'));
-  }
-
-  renderCategory('smileys');
-
-  if (tabs) {
-    tabs.querySelectorAll('.emoji-tab').forEach((tab) => {
-      tab.addEventListener('click', (e) => {
-        e.stopPropagation();
-        tabs.querySelectorAll('.emoji-tab').forEach((t) => t.classList.remove('active'));
-        tab.classList.add('active');
-        renderCategory(tab.dataset.cat);
-      });
-    });
-  }
-
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const isHidden = picker.classList.contains('hidden');
-    picker.classList.toggle('hidden', !isHidden);
-    btn.classList.toggle('active', isHidden);
-  });
-
-  document.addEventListener('click', (e) => {
-    if (!picker.classList.contains('hidden') && !picker.contains(e.target) && e.target !== btn && !btn.contains(e.target)) {
-      picker.classList.add('hidden');
-      btn.classList.remove('active');
-    }
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !picker.classList.contains('hidden')) {
-      picker.classList.add('hidden');
-      btn.classList.remove('active');
-    }
-  });
-}
-
-initEmojiPicker();

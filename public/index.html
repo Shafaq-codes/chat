@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Chat</title>
 <link rel="icon" type="image/png" href="/favicon.png">
 <link rel="shortcut icon" href="/favicon.ico">
@@ -105,9 +105,34 @@
     <div class="head">
       <button class="back" id="back" aria-label="Back to conversations">←</button>
       <div class="ttl"><b id="title">Guest Chat</b><small id="sub"></small></div>
-      <button class="ghost hidden" id="blockBtn">Block</button>
+      <div class="chat-menu-wrap hidden" id="chatMenuWrap">
+        <button class="chat-menu-btn" id="chatMenuBtn" type="button" title="Chat options" aria-label="Chat options" aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="12" cy="5" r="2"></circle>
+            <circle cx="12" cy="12" r="2"></circle>
+            <circle cx="12" cy="19" r="2"></circle>
+          </svg>
+        </button>
+        <div id="chatMenu" class="settings-menu chat-dropdown hidden" role="menu">
+          <div class="chat-menu-profile">
+            <b id="chatMenuName"></b>
+            <small id="chatMenuHandle"></small>
+          </div>
+          <button type="button" class="settings-item" id="chatCopyLinkBtn" role="menuitem">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
+            <span>Copy Profile</span>
+          </button>
+          <button type="button" class="settings-item danger" id="blockBtn" role="menuitem">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
+            <span id="blockBtnLabel">Block User</span>
+          </button>
+        </div>
+      </div>
     </div>
-    <div class="note">Chats are saved privately on your browser until you leave or clear site data. · <a href="https://github.com/Shafaq-codes/chat" target="_blank" rel="noopener noreferrer">Verify on GitHub</a></div>
+    <div class="note" id="privacyNote">
+      <span>Chats are saved privately on your browser until you leave or clear site data. · <a href="https://github.com/Shafaq-codes/chat" target="_blank" rel="noopener noreferrer">Verify on GitHub</a></span>
+      <button type="button" class="note-close" id="closeNoteBtn" title="Dismiss" aria-label="Dismiss notice">✕</button>
+    </div>
     <div class="bar hidden select-bar" id="selectBar">
       <span id="selectCount">0 selected</span>
       <button class="ghost" id="selectAllBtn" type="button">Select All</button>
@@ -118,11 +143,6 @@
     <div id="msgMenu" class="msg-menu hidden" role="menu"></div>
     <div class="bar hidden" id="editBar"><span>Editing message</span><button class="ghost" id="cancelEdit" type="button">Cancel</button></div>
     <div class="bar hidden" id="blockedBar"><span id="blockedTxt"></span><button class="ghost" id="unblockBtn" type="button">Unblock</button></div>
-    <div class="bar hidden record-bar" id="recordBar">
-      <span class="rec-indicator"><span class="rec-dot"></span> Recording voice… <b id="recTimer">0:00</b></span>
-      <button class="ghost rec-cancel" id="cancelRec" type="button">Cancel</button>
-      <button class="btn rec-send" id="sendRec" type="button">Send Voice</button>
-    </div>
     <div class="bar hidden upload-bar" id="uploadBar"><span id="uploadTxt">Uploading media…</span></div>
     <div class="bar hidden preview-bar" id="mediaPreviewBar">
       <div id="mediaPreviewThumb" class="preview-thumb"></div>
@@ -132,42 +152,14 @@
       </div>
       <button class="ghost" id="clearMediaBtn" type="button" title="Remove attachment">✕</button>
     </div>
-    <div class="emoji-picker hidden" id="emojiPicker">
-      <div class="emoji-header">
-        <span class="emoji-title">Emojis</span>
-        <div class="emoji-tabs" id="emojiTabs">
-          <button type="button" class="emoji-tab active" data-cat="smileys" title="Smileys">😀</button>
-          <button type="button" class="emoji-tab" data-cat="gestures" title="Gestures">👍</button>
-          <button type="button" class="emoji-tab" data-cat="hearts" title="Hearts">❤️</button>
-          <button type="button" class="emoji-tab" data-cat="fun" title="Party & Fun">🎉</button>
-        </div>
-      </div>
-      <div class="emoji-grid" id="emojiGrid"></div>
-    </div>
     <form id="send" class="hidden composer" autocomplete="off">
-      <button type="button" class="emoji-btn" id="emojiBtn" title="Emojis" aria-label="Insert emoji">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10"></circle>
-          <path d="M8 14s1.5 2 4 2 4-2 4-2"></path>
-          <line x1="9" y1="9" x2="9.01" y2="9"></line>
-          <line x1="15" y1="9" x2="15.01" y2="9"></line>
-        </svg>
-      </button>
-      <input type="file" id="mediaInput" class="hidden" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.txt,.zip">
+      <input type="file" id="mediaInput" class="hidden" multiple accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.txt,.zip">
       <button type="button" class="emoji-btn media-btn" id="attachBtn" title="Send photo, video, audio or file" aria-label="Attach media">
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
         </svg>
       </button>
-      <input id="text" type="text" placeholder="Type a message or paste a link" maxlength="2000" autocomplete="off" aria-label="Message text">
-      <button type="button" class="emoji-btn mic-btn" id="micBtn" title="Record voice message" aria-label="Record voice message">
-        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
-          <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
-          <line x1="12" y1="19" x2="12" y2="23"></line>
-          <line x1="8" y1="23" x2="16" y2="23"></line>
-        </svg>
-      </button>
+      <textarea id="text" rows="1" placeholder="Type a message or paste a link" maxlength="2000" autocomplete="off" enterkeyhint="send" data-lpignore="true" data-form-type="other" aria-label="Message text"></textarea>
       <button class="btn send-btn" type="submit">Send</button>
     </form>
   </main>
