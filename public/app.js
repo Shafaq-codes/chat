@@ -172,9 +172,12 @@ function hideSplash() {
   }
 }
 
-// Initial check: if no saved session, dismiss splash immediately
+// Initial check: if no saved session and no invite link, dismiss splash immediately
 if (!saved()) {
   hideSplash();
+  if (pendingTargetUser) {
+    showInviteUsernameModal(pendingTargetUser);
+  }
 } else {
   const s = saved();
   if (s && s.name) {
@@ -259,6 +262,8 @@ function join(name, tok, onFail) {
             const m = findMsg(id);
             if (m && RANK[item.data.status] > RANK[m.status]) m.status = item.data.status;
           });
+        } else if (item.event === 'peer_renamed' && item.data) {
+          applyPeerRename(item.data.oldName, item.data.newName, true);
         }
       }
     }
@@ -267,8 +272,11 @@ function join(name, tok, onFail) {
     saveChats();
     $('meName').textContent = '@' + me;
     hideSplash();
+    document.documentElement.classList.remove('has-invite');
     $('login').classList.add('hidden');
-    $('app').classList.remove('hidden');
+    $('app').classList.remove('hidden', 'blurred');
+    const inviteOverlay = $('inviteModalOverlay');
+    if (inviteOverlay) inviteOverlay.remove();
     renderList();
     if (pendingTargetUser) {
       const target = pendingTargetUser;
@@ -346,6 +354,133 @@ function showShareModal() {
   requestAnimationFrame(() => overlay.classList.add('open'));
 }
 if ($('shareBtn')) $('shareBtn').addEventListener('click', showShareModal);
+
+function showRenameModal() {
+  if (!me) return;
+  let overlay = $('modalOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'modalOverlay';
+    overlay.className = 'modal-overlay';
+    document.body.appendChild(overlay);
+  }
+  overlay.innerHTML = `
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-icon-wrap info">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+          <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+        </svg>
+      </div>
+      <h3 class="modal-title">Change Username</h3>
+      <p class="modal-desc">Pick a new username (3–20 letters, numbers, or underscores). Your chats stay intact, but once changed, your old username cannot be used again.</p>
+      <div class="share-link-box">
+        <input type="text" id="renameInput" value="${me}" maxlength="20" autocomplete="off" placeholder="new_username">
+      </div>
+      <p class="err" id="renameErr" style="margin: -8px 0 12px; min-height: 1.2em; font-size: 13px;"></p>
+      <div class="modal-actions">
+        <button class="modal-btn cancel" id="renameCancelBtn">Cancel</button>
+        <button class="modal-btn confirm-info" id="renameSaveBtn">Save</button>
+      </div>
+    </div>
+  `;
+  const close = () => { overlay.classList.remove('open'); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => {
+    if (e.key === 'Escape') close();
+    if (e.key === 'Enter') saveBtn.click();
+  };
+  const inp = overlay.querySelector('#renameInput');
+  const errEl = overlay.querySelector('#renameErr');
+  const saveBtn = overlay.querySelector('#renameSaveBtn');
+  overlay.querySelector('#renameCancelBtn').onclick = close;
+  overlay.onclick = (e) => { if (e.target === overlay) close(); };
+  saveBtn.onclick = () => {
+    const newName = inp.value.trim().toLowerCase();
+    if (!newName) { errEl.textContent = 'Please enter a username.'; inp.focus(); return; }
+    if (newName === me) { close(); return; }
+    saveBtn.disabled = true;
+    socket.emit('rename', { newName }, (res) => {
+      saveBtn.disabled = false;
+      if (!res || !res.ok) {
+        errEl.textContent = (res && res.error) || 'Could not change username.';
+        return;
+      }
+      const oldName = me;
+      me = res.username;
+      clearUserStorage(oldName);
+      save({ name: me, token });
+      savePinned();
+      saveRemoved();
+      saveChats();
+      $('meName').textContent = '@' + me;
+      renderList();
+      close();
+      showToast('Username changed to @' + me, 'success');
+    });
+  };
+  document.addEventListener('keydown', onKey);
+  requestAnimationFrame(() => {
+    overlay.classList.add('open');
+    inp.focus();
+    inp.select();
+  });
+}
+if ($('renameBtn')) $('renameBtn').addEventListener('click', showRenameModal);
+
+function showInviteUsernameModal(targetUser) {
+  $('login').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  $('app').classList.add('chat', 'blurred');
+  $('meName').textContent = '@guest';
+  $('title').textContent = '@' + targetUser;
+  $('sub').textContent = 'Direct chat invite';
+  $('blockBtn').classList.add('hidden');
+  $('send').classList.remove('hidden');
+  $('blockedBar').classList.add('hidden');
+  $('msgs').innerHTML = '<p class="placeholder">Say hi to @' + targetUser + '.</p>';
+  const list = $('list');
+  if (list) list.innerHTML = '<div class="row active"><span class="dot"></span><span class="n">@' + targetUser + '</span></div>';
+
+  let overlay = $('inviteModalOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'inviteModalOverlay';
+    overlay.className = 'modal-overlay open';
+    document.body.appendChild(overlay);
+  }
+  overlay.innerHTML = `
+    <form class="modal-card invite-modal-card" id="inviteForm" autocomplete="off" role="dialog" aria-modal="true">
+      <div class="modal-icon-wrap info" style="background: transparent; box-shadow: none; padding: 0;">
+        <img src="/favicon.png" alt="Chat" style="width: 52px; height: 52px; border-radius: 14px; display: block;">
+      </div>
+      <h3 class="modal-title" style="margin-bottom: 18px;">Create a username to chat with @${targetUser}</h3>
+      <div class="invite-field">
+        <input id="inviteUname" type="text" placeholder="e.g. rahul_22" maxlength="20" aria-label="Username" autofocus>
+        <button type="button" class="ghost" id="inviteRandomBtn" title="Suggest a random username">🎲 Random</button>
+      </div>
+      <p class="err" id="inviteErr" role="alert" style="margin: 0 0 12px; min-height: 1.2em; font-size: 13px;"></p>
+      <button type="submit" class="invite-start-btn" id="inviteJoinBtn">Start chatting</button>
+    </form>
+  `;
+  const inp = overlay.querySelector('#inviteUname');
+  const errEl = overlay.querySelector('#inviteErr');
+  const rndBtn = overlay.querySelector('#inviteRandomBtn');
+  const form = overlay.querySelector('#inviteForm');
+
+  rndBtn.onclick = () => {
+    inp.value = randomName();
+    errEl.textContent = '';
+    inp.focus();
+    inp.select();
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const name = inp.value.trim().toLowerCase();
+    if (!name) { errEl.textContent = 'Please enter a username.'; inp.focus(); return; }
+    join(name, null, (err) => { errEl.textContent = err; });
+  };
+  requestAnimationFrame(() => inp.focus());
+}
 function getConvo(n) { return convos[n] || (convos[n] = { msgs: [], unread: 0, online: null, typing: false }); }
 function addMsg(peer, m) {
   const list = getConvo(peer).msgs;
@@ -386,16 +521,18 @@ socket.on('connect', () => {
         $('login').classList.remove('hidden');
         $('loginErr').textContent = '@' + s.name + ': ' + err + ' Pick a new username to continue.';
       });
+    } else if (pendingTargetUser) {
+      showInviteUsernameModal(pendingTargetUser);
     } else {
       hideSplash();
     }
   }
 });
-$('leave').addEventListener('click', () => {
+function triggerLogout() {
   showConfirm({
-    title: 'Leave & Delete Account?',
+    title: 'Logout & Delete Account?',
     message: 'Your chats will be removed from this browser and @' + me + ' can never be used again by anyone, including you.',
-    confirmText: 'Leave Forever',
+    confirmText: 'Logout',
     cancelText: 'Stay',
     type: 'danger',
     onConfirm: () => {
@@ -408,7 +545,38 @@ $('leave').addEventListener('click', () => {
       });
     }
   });
+}
+if ($('leave')) $('leave').addEventListener('click', triggerLogout);
+
+// ---- Settings dropdown menu
+function closeSettingsMenu() {
+  const m = $('settingsMenu'), b = $('settingsBtn');
+  if (m) m.classList.add('hidden');
+  if (b) b.setAttribute('aria-expanded', 'false');
+}
+if ($('settingsBtn')) {
+  $('settingsBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const m = $('settingsMenu');
+    const isHidden = m.classList.contains('hidden');
+    m.classList.toggle('hidden', !isHidden);
+    $('settingsBtn').setAttribute('aria-expanded', String(isHidden));
+  });
+}
+document.addEventListener('click', (e) => {
+  const m = $('settingsMenu'), b = $('settingsBtn');
+  if (m && !m.classList.contains('hidden') && !m.contains(e.target) && e.target !== b && !b.contains(e.target)) {
+    closeSettingsMenu();
+  }
 });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeSettingsMenu();
+});
+
+if ($('menuEditName')) $('menuEditName').addEventListener('click', () => { closeSettingsMenu(); showRenameModal(); });
+if ($('menuBlocked')) $('menuBlocked').addEventListener('click', () => { closeSettingsMenu(); showBlockedModal(); });
+if ($('menuShare')) $('menuShare').addEventListener('click', () => { closeSettingsMenu(); showShareModal(); });
+if ($('menuLogout')) $('menuLogout').addEventListener('click', () => { closeSettingsMenu(); triggerLogout(); });
 
 function showBlockedModal() {
   let overlay = $('modalOverlay');
@@ -492,7 +660,7 @@ function showBlockedModal() {
 }
 
 if ($('blockedListBtn')) {
-  $('blockedListBtn').addEventListener('click', showBlockedModal);
+  if ($('blockedListBtn')) $('blockedListBtn').addEventListener('click', showBlockedModal);
 }
 
 // ---- search
@@ -1380,6 +1548,33 @@ socket.on('presence', ({ name, online }) => {
   const c = convos[name]; if (!c) return;
   c.online = online; if (!online) c.typing = false;
   renderList(); if (current === name) chatUI();
+});
+
+function applyPeerRename(oldName, newName, skipRender) {
+  if (!oldName || !newName || oldName === newName || !convos[oldName]) return;
+  const oldC = convos[oldName];
+  if (convos[newName]) {
+    const existingIds = new Set(convos[newName].msgs.map((m) => m.id));
+    oldC.msgs.forEach((m) => { if (!existingIds.has(m.id)) convos[newName].msgs.push(m); });
+    convos[newName].msgs.sort((a, b) => a.ts - b.ts);
+    convos[newName].unread += oldC.unread;
+    convos[newName].online = oldC.online;
+  } else {
+    convos[newName] = oldC;
+  }
+  delete convos[oldName];
+  if (pinned.has(oldName)) { pinned.delete(oldName); pinned.add(newName); savePinned(); }
+  if (removed.has(oldName)) { removed.delete(oldName); removed.add(newName); saveRemoved(); }
+  if (current === oldName) current = newName;
+  if (!skipRender) {
+    saveChats();
+    renderList();
+    if (current === newName) { chatUI(); renderMsgs(); }
+  }
+}
+
+socket.on('peer_renamed', ({ oldName, newName }) => {
+  applyPeerRename(oldName, newName, false);
 });
 
 // ---- random username (e.g. swift_tiger_42). Every word is 7 letters or fewer, so a name is never longer than 18 characters.

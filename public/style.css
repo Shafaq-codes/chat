@@ -27,11 +27,55 @@ button, input { font: inherit; color: inherit; }
 .hidden { display: none !important; }
 
 /* Session Restore / Splash Screen (eliminates login flash on refresh) */
-html.has-session #login {
+html.has-session #login,
+html.has-invite #login {
   display: none !important;
 }
 html.has-session #splash {
   display: flex !important;
+}
+#app.blurred {
+  filter: blur(8px);
+  pointer-events: none;
+  user-select: none;
+  transition: filter 0.25s ease;
+}
+.invite-modal-card {
+  max-width: 360px !important;
+  min-height: 310px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 28px 26px !important;
+}
+.invite-field {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.invite-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 13px;
+  border: 1px solid #cfd8e0;
+  border-radius: 10px;
+  font-size: 15px;
+  outline: none;
+}
+.invite-field input:focus {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15);
+}
+.invite-start-btn {
+  width: 100%;
+  padding: 12px 18px !important;
+  background: linear-gradient(135deg, var(--teal), var(--indigo)) !important;
+  color: #fff !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+  font-weight: 600 !important;
+  font-size: 15px !important;
+  cursor: pointer;
 }
 
 .splash {
@@ -151,6 +195,60 @@ input[type=text]:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(1
   flex: 1; border: 0; background: transparent; font-size: 13px; color: var(--ink);
   outline: none; min-width: 0; padding: 2px 0;
 }
+
+.settings-wrap { position: relative; flex-shrink: 0; }
+.settings-btn {
+  width: 38px; height: 38px;
+  border-radius: 10px !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.16) !important;
+  border: 1px solid rgba(255, 255, 255, 0.3) !important;
+  color: #fff !important;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.settings-btn:hover {
+  background: rgba(255, 255, 255, 0.28) !important;
+  transform: rotate(20deg);
+}
+.settings-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 205px;
+  background: #ffffff;
+  border: 1px solid #dbe3ea;
+  border-radius: 12px;
+  box-shadow: 0 14px 32px -6px rgba(15, 23, 42, 0.22), 0 4px 10px -2px rgba(15, 23, 42, 0.08);
+  padding: 6px;
+  z-index: 9600;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: menuPop 0.14s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.settings-item {
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 0 !important;
+  background: transparent !important;
+  padding: 9px 11px !important;
+  border-radius: 8px !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  color: var(--ink) !important;
+  text-align: left !important;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.settings-item:hover { background: #f1f5f9 !important; transform: none !important; }
+.settings-item.danger { color: #dc2626 !important; }
+.settings-item.danger:hover { background: #fef2f2 !important; }
 .captcha { margin-top: 12px; }
 
 /* App Layout */

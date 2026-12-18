@@ -603,6 +603,52 @@ function sanitizeMedia(raw) {
     users.get(me).blocked.delete(clean(name)); persistUser(me); cb({ ok: true });
   });
 
+  on('rename', (p, cb) => {
+    if (!me) return cb({ ok: false, error: 'Pick a username first.' });
+    const newName = clean(typeof p === 'string' ? p : p && p.newName);
+    if (!NAME.test(newName)) return cb({ ok: false, error: 'Use 3–20 letters, numbers or underscores. Start and end with a letter or number.' });
+    if (newName === me) return cb({ ok: true, username: me });
+    if (RESERVED.has(newName)) return cb({ ok: false, error: 'That username is reserved.' });
+    if (retired.has(newName) || users.has(newName)) return cb({ ok: false, error: 'That username is taken. Try another.' });
+
+    const oldName = me;
+    const rec = users.get(oldName);
+    if (!rec) return cb({ ok: false, error: 'Session not found.' });
+
+    users.delete(oldName);
+    users.set(newName, rec);
+    store.deleteUser(oldName);
+    persistUser(newName);
+    retired.add(oldName);
+    store.saveRetired(oldName);
+
+    if (pendingQueue.has(oldName)) {
+      pendingQueue.set(newName, pendingQueue.get(oldName));
+      pendingQueue.delete(oldName);
+    }
+
+    for (const sId of rec.socks) {
+      const s = io.sockets.sockets.get(sId);
+      if (s) {
+        s.leave('u:' + oldName);
+        s.join('u:' + newName);
+      }
+    }
+
+    for (const [pName, pr] of users) {
+      if (pName !== newName && (rec.talked.has(pName) || pr.talked.has(oldName))) {
+        if (pr.talked.has(oldName)) { pr.talked.delete(oldName); pr.talked.add(newName); }
+        if (!rec.blocked.has(pName) && !pr.blocked.has(newName)) {
+          deliverOrQueue(pName, 'peer_renamed', { oldName, newName });
+        }
+      }
+    }
+
+    me = newName;
+    store.saveAdminLog({ type: 'USER_RENAME', detail: `@${oldName} changed username to @${newName}`, ip, user: newName });
+    cb({ ok: true, username: newName });
+  });
+
   on('leave', (_, cb) => {
     if (!me) return cb({ ok: true });
     const name = me;
