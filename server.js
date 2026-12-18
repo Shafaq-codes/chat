@@ -251,6 +251,13 @@ app.get('/ping', (req, res) => res.status(200).send('pong'));
 
 app.get('/config.json', (req, res) => res.json({ recaptchaSiteKey: '', mediaEnabled: MEDIA_ON }));
 
+// Direct shareable profile link: https://chat.shafaq.me/<username>
+app.get('/:username', (req, res, next) => {
+  const name = clean(req.params.username);
+  if (!NAME.test(name)) return next();
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
 app.post('/api/upload-sign', (req, res) => {
   if (!MEDIA_ON) return res.status(503).json({ ok: false, error: 'Media sharing is not configured on the server yet.' });
   const { name, token } = req.body || {};
@@ -476,6 +483,18 @@ io.on('connection', (socket) => {
       if (results.length >= 10) break;
     }
     cb({ ok: true, results });
+  });
+
+  on('lookup', (targetName, cb) => {
+    if (!me) return cb({ ok: false, error: 'Pick a username first.' });
+    const name = clean(targetName).replace(/^@+/, '');
+    if (!NAME.test(name)) return cb({ ok: false, error: 'Invalid username.' });
+    if (name === me) return cb({ ok: true, self: true, name });
+    const target = users.get(name);
+    if (!target) return cb({ ok: false, error: 'User @' + name + ' not found or has left.' });
+    const self = users.get(me);
+    if (target.blocked.has(me)) return cb({ ok: false, error: 'You cannot message @' + name + '.' });
+    cb({ ok: true, name, online: isOnline(target), blocked: self.blocked.has(name) });
   });
 
 function sanitizeMedia(raw) {

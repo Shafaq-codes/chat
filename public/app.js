@@ -6,6 +6,20 @@ const convos = Object.create(null);      // username -> { msgs, unread, online, 
 let me = null, token = null, current = null, editing = null, blocked = new Set();
 let pinned = new Set(), removed = new Set();
 
+// ---- direct profile link (/username)
+let pendingTargetUser = null;
+(() => {
+  const seg = location.pathname.replace(/^\/+|\/+$/g, '').toLowerCase();
+  if (/^[a-z0-9][a-z0-9_]{1,18}[a-z0-9]$/.test(seg)) {
+    pendingTargetUser = seg;
+    const banner = $('inviteBanner');
+    if (banner) {
+      banner.textContent = '💬 Pick a username to chat with @' + seg;
+      banner.classList.remove('hidden');
+    }
+  }
+})();
+
 // ---- saved session (lets a refresh keep your username and chats)
 function saved() { try { return JSON.parse(localStorage.getItem('gc_session')); } catch (e) { return null; } }
 function save(v) { try { v ? localStorage.setItem('gc_session', JSON.stringify(v)) : localStorage.removeItem('gc_session'); } catch (e) {} }
@@ -256,9 +270,82 @@ function join(name, tok, onFail) {
     $('login').classList.add('hidden');
     $('app').classList.remove('hidden');
     renderList();
-    if (current && convos[current]) { chatUI(); renderMsgs(); markSeen(); } else current = null;
+    if (pendingTargetUser) {
+      const target = pendingTargetUser;
+      pendingTargetUser = null;
+      try { history.replaceState(null, '', '/'); } catch (e) {}
+      if (target === me) {
+        showToast('This is your own profile link!');
+      } else {
+        socket.emit('lookup', target, (r) => {
+          if (r && r.ok && !r.self) {
+            getConvo(r.name).online = r.online;
+            if (removed.has(r.name)) { removed.delete(r.name); saveRemoved(); }
+            open(r.name);
+          } else if (r && !r.ok) {
+            showToast(r.error || 'User not found.', 'warning');
+          }
+        });
+      }
+    } else if (current && convos[current]) {
+      chatUI(); renderMsgs(); markSeen();
+    } else {
+      current = null;
+    }
   });
 }
+
+function showShareModal() {
+  if (!me) return;
+  const url = window.location.origin + '/' + me;
+  let overlay = $('modalOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'modalOverlay';
+    overlay.className = 'modal-overlay';
+    document.body.appendChild(overlay);
+  }
+  overlay.innerHTML = `
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-icon-wrap info">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="18" cy="5" r="3"></circle>
+          <circle cx="6" cy="12" r="3"></circle>
+          <circle cx="18" cy="19" r="3"></circle>
+          <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+          <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+        </svg>
+      </div>
+      <h3 class="modal-title">Share Your Chat Link</h3>
+      <p class="modal-desc">Anyone who opens this link can message <b>@${me}</b> directly:</p>
+      <div class="share-link-box">
+        <input type="text" id="shareUrlInput" value="${url}" readonly>
+      </div>
+      <div class="modal-actions">
+        <button class="modal-btn cancel" id="shareCloseBtn">Close</button>
+        <button class="modal-btn confirm-info" id="shareCopyBtn">Copy Link</button>
+      </div>
+    </div>
+  `;
+  const close = () => { overlay.classList.remove('open'); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  overlay.querySelector('#shareCloseBtn').onclick = close;
+  overlay.onclick = (e) => { if (e.target === overlay) close(); };
+  overlay.querySelector('#shareCopyBtn').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch (e) {
+      const inp = overlay.querySelector('#shareUrlInput');
+      inp.select();
+      document.execCommand('copy');
+    }
+    showToast('Profile link copied!', 'success');
+    close();
+  };
+  document.addEventListener('keydown', onKey);
+  requestAnimationFrame(() => overlay.classList.add('open'));
+}
+if ($('shareBtn')) $('shareBtn').addEventListener('click', showShareModal);
 function getConvo(n) { return convos[n] || (convos[n] = { msgs: [], unread: 0, online: null, typing: false }); }
 function addMsg(peer, m) {
   const list = getConvo(peer).msgs;

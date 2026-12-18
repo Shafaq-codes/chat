@@ -38,6 +38,7 @@
   <form id="loginForm" autocomplete="off">
     <h1>Guest Chat</h1>
     <p>Pick a username. No sign-up, no password. Once taken, nobody else can ever use it. Your chats stay saved on this browser until you leave or clear its site data.</p>
+    <div id="inviteBanner" class="invite-banner hidden"></div>
     <div class="field">
       <input id="uname" type="text" placeholder="e.g. rahul_22" maxlength="20" aria-label="Username" autofocus>
       <button type="button" class="ghost" id="randomName" title="Suggest a random username" aria-label="Suggest a random username">🎲 Random</button>
@@ -53,7 +54,13 @@
 <div id="app" class="hidden">
   <aside>
     <div class="me">
-      <div><span id="meName"></span><small>Others find you by this username.</small></div>
+      <div>
+        <div class="me-name-row">
+          <span id="meName"></span>
+          <button class="share-mini" id="shareBtn" type="button" title="Share my profile chat link" aria-label="Share my profile chat link">Share</button>
+        </div>
+        <small>Others find you by this username.</small>
+      </div>
       <div class="me-btns">
         <button class="ghost" id="blockedListBtn" type="button">Blocked</button>
         <button class="ghost" id="leave" type="button">Leave</button>
