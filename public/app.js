@@ -1,5 +1,10 @@
 const socket = io();
 const $ = (id) => document.getElementById(id);
+let TTL = 24 * 60 * 60 * 1000;   // the server tells us the real value when we join
+const RANK = { sent: 0, delivered: 1, seen: 2 };
+const convos = Object.create(null);      // username -> { msgs, unread, online, typing }
+let me = null, myDisplayName = '', token = null, current = null, editing = null, blocked = new Set();
+let pinned = new Set(), removed = new Set();
 
 // Keep chat header pinned when mobile keyboard opens
 if (window.visualViewport) {
@@ -13,11 +18,6 @@ if (window.visualViewport) {
   window.visualViewport.addEventListener('scroll', syncViewport);
   syncViewport();
 }
-let TTL = 24 * 60 * 60 * 1000;   // the server tells us the real value when we join
-const RANK = { sent: 0, delivered: 1, seen: 2 };
-const convos = Object.create(null);      // username -> { msgs, unread, online, typing }
-let me = null, myDisplayName = '', token = null, current = null, editing = null, blocked = new Set();
-let pinned = new Set(), removed = new Set();
 
 // ---- direct profile link (/username)
 let pendingTargetUser = null;
