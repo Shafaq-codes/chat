@@ -537,7 +537,7 @@ function getConvo(n) { return convos[n] || (convos[n] = { msgs: [], unread: 0, d
 function addMsg(peer, m) {
   const list = getConvo(peer).msgs;
   if (list.some((x) => x.id === m.id)) return;
-  list.push({ id: m.id, mine: m.from === me, text: m.text || '', media: m.media || null, ts: m.ts, edited: m.edited, status: m.status });
+  list.push({ id: m.id, mine: m.from === me, text: m.text || '', media: m.media || null, forwarded: !!m.forwarded, ts: m.ts, edited: m.edited, status: m.status });
 }
 $('loginForm').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -1056,6 +1056,12 @@ function openLightbox(url) {
 function bubble(m) {
   const d = document.createElement('div');
   d.className = 'msg' + (m.mine ? ' mine' : '') + (m.media ? ' has-media' : '');
+  if (m.forwarded) {
+    const fwd = document.createElement('div');
+    fwd.className = 'msg-fwd';
+    fwd.textContent = '↪ Forwarded';
+    d.appendChild(fwd);
+  }
   if (m.media) {
     const mediaBox = document.createElement('div');
     mediaBox.className = 'msg-media';
@@ -1190,6 +1196,12 @@ function openMsgMenu(m, x, y) {
     );
   }
   addItem(
+    'Forward',
+    '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 14 20 9 15 4"></polyline><path d="M4 20v-7a4 4 0 0 1 4-4h12"></path></svg>',
+    '',
+    () => showForwardModal([m])
+  );
+  addItem(
     'Select',
     '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>',
     '',
@@ -1217,6 +1229,7 @@ function updateSelectBar() {
   const selectable = c ? c.msgs.filter((m) => !m.sys) : [];
   $('selectCount').textContent = selectedIds.size + ' selected';
   $('deleteSelectedBtn').disabled = selectedIds.size === 0;
+  if ($('forwardSelectedBtn')) $('forwardSelectedBtn').disabled = selectedIds.size === 0;
   $('selectAllBtn').textContent = selectable.length && selectedIds.size === selectable.length ? 'Deselect All' : 'Select All';
 }
 
@@ -1257,6 +1270,173 @@ $('selectAllBtn').addEventListener('click', () => {
   updateSelectBar();
   renderMsgs();
 });
+
+if ($('forwardSelectedBtn')) {
+  $('forwardSelectedBtn').addEventListener('click', () => {
+    if (!selectedIds.size || !current) return;
+    const c = convos[current];
+    if (!c) return;
+    const list = c.msgs.filter((m) => !m.sys && selectedIds.has(m.id));
+    if (list.length) showForwardModal(list);
+  });
+}
+
+function showForwardModal(messages) {
+  if (!messages || !messages.length) return;
+  let overlay = $('modalOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'modalOverlay';
+    overlay.className = 'modal-overlay';
+    document.body.appendChild(overlay);
+  }
+  const count = messages.length;
+  overlay.innerHTML = `
+    <div class="modal-card" role="dialog" aria-modal="true" style="max-width: 390px;">
+      <div class="modal-icon-wrap info">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 14 20 9 15 4"></polyline><path d="M4 20v-7a4 4 0 0 1 4-4h12"></path></svg>
+      </div>
+      <h3 class="modal-title">Forward ${count} Message${count > 1 ? 's' : ''}</h3>
+      <p class="modal-desc" style="margin-bottom: 12px;">Select one or more users to forward to:</p>
+      <div class="share-link-box" style="margin-bottom: 10px;">
+        <input type="text" id="fwdSearchInput" placeholder="Search username..." autocomplete="off">
+      </div>
+      <div class="forward-list" id="fwdList"></div>
+      <div class="modal-actions">
+        <button class="modal-btn cancel" id="fwdCancelBtn">Cancel</button>
+        <button class="modal-btn confirm-info" id="fwdSendBtn" disabled>Forward</button>
+      </div>
+    </div>
+  `;
+
+  const picked = new Set();
+  const listEl = overlay.querySelector('#fwdList');
+  const searchInp = overlay.querySelector('#fwdSearchInput');
+  const sendBtn = overlay.querySelector('#fwdSendBtn');
+  let searchItems = [];
+  let searchTimer = null;
+
+  const updateSendBtn = () => {
+    sendBtn.disabled = picked.size === 0;
+    sendBtn.textContent = picked.size ? `Forward (${picked.size})` : 'Forward';
+  };
+
+  const renderForwardRows = () => {
+    listEl.innerHTML = '';
+    const q = searchInp.value.trim().toLowerCase().replace(/^@+/, '');
+    const map = new Map();
+
+    Object.keys(convos).forEach((n) => {
+      if (n === me || blocked.has(n)) return;
+      const dn = (convos[n].displayName || '').toLowerCase();
+      if (!q || n.includes(q) || dn.includes(q)) {
+        map.set(n, { name: n, displayName: convos[n].displayName || '', online: !!convos[n].online });
+      }
+    });
+    searchItems.forEach((item) => {
+      const n = typeof item === 'string' ? item : item.name;
+      if (n === me || blocked.has(n)) return;
+      if (!map.has(n)) {
+        map.set(n, { name: n, displayName: item.displayName || '', online: !!item.online });
+      }
+    });
+
+    const rows = [...map.values()];
+    if (!rows.length) {
+      listEl.innerHTML = '<div style="padding: 18px; text-align: center; color: var(--mute); font-size: 13px;">No users found. Type a username above.</div>';
+      return;
+    }
+
+    rows.forEach((u) => {
+      const rowEl = document.createElement('label');
+      rowEl.className = 'forward-row' + (picked.has(u.name) ? ' selected' : '');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = picked.has(u.name);
+      cb.onchange = () => {
+        if (cb.checked) picked.add(u.name);
+        else picked.delete(u.name);
+        rowEl.classList.toggle('selected', cb.checked);
+        updateSendBtn();
+      };
+      const dot = document.createElement('span');
+      dot.className = 'dot' + (u.online ? '' : ' off');
+      const info = document.createElement('div');
+      info.className = 'forward-row-info';
+      const b = document.createElement('b');
+      b.textContent = u.displayName || ('@' + u.name);
+      const sm = document.createElement('small');
+      sm.textContent = '@' + u.name + (u.online ? ' · online' : ' · offline');
+      info.append(b, sm);
+      rowEl.append(cb, dot, info);
+      listEl.appendChild(rowEl);
+    });
+  };
+
+  searchInp.addEventListener('input', () => {
+    renderForwardRows();
+    clearTimeout(searchTimer);
+    const q = searchInp.value.trim();
+    if (q.length >= 2) {
+      searchTimer = setTimeout(() => {
+        socket.emit('search', q, (res) => {
+          searchItems = (res && res.results) || [];
+          renderForwardRows();
+        });
+      }, 200);
+    } else {
+      searchItems = [];
+    }
+  });
+
+  const close = () => { overlay.classList.remove('open'); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  overlay.querySelector('#fwdCancelBtn').onclick = close;
+  overlay.onclick = (e) => { if (e.target === overlay) close(); };
+
+  sendBtn.onclick = async () => {
+    const targets = [...picked];
+    if (!targets.length) return;
+    sendBtn.disabled = true;
+    sendBtn.textContent = 'Forwarding…';
+
+    for (const to of targets) {
+      if (removed.has(to)) { removed.delete(to); saveRemoved(); }
+      for (const m of messages) {
+        const cleanMedia = m.media ? {
+          url: m.media.url,
+          type: m.media.type,
+          name: m.media.name,
+          size: m.media.size,
+          duration: m.media.duration,
+          resourceType: m.media.resourceType
+        } : undefined;
+        await new Promise((resolve) => {
+          socket.emit('dm', { to, text: m.text || '', media: cleanMedia, forwarded: true }, (res) => {
+            if (res && res.ok) {
+              addMsg(to, res.msg);
+              saveChats();
+            }
+            resolve();
+          });
+        });
+      }
+    }
+
+    renderList();
+    if (current) renderMsgs();
+    exitSelectMode();
+    close();
+    showToast(`Forwarded ${count} message${count > 1 ? 's' : ''} to ${targets.length} user${targets.length > 1 ? 's' : ''}!`, 'success');
+  };
+
+  renderForwardRows();
+  document.addEventListener('keydown', onKey);
+  requestAnimationFrame(() => {
+    overlay.classList.add('open');
+    searchInp.focus();
+  });
+}
 
 $('deleteSelectedBtn').addEventListener('click', () => {
   if (!selectedIds.size || !current) return;

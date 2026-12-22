@@ -552,7 +552,7 @@ function sanitizeMedia(raw) {
     const now = Date.now();
     const hidden = target.blocked.has(me);
     const delivered = !hidden && isOnline(target);
-    const m = { id: now.toString(36) + (seq++).toString(36) + crypto.randomBytes(3).toString('hex'), from: me, to, text, media: media || undefined, ts: now,
+    const m = { id: now.toString(36) + (seq++).toString(36) + crypto.randomBytes(3).toString('hex'), from: me, to, text, media: media || undefined, forwarded: !!p.forwarded || undefined, ts: now,
                 edited: false, status: delivered ? 'delivered' : 'sent' };
 
     if (!hidden) {
